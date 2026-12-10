@@ -149,14 +149,10 @@ void* GuestThreadMain(void* argument) {
   delete static_cast<std::shared_ptr<GuestThread>*>(argument);
   t_thread = thread;
 
-  // The game's worker threads belong on the performance cluster, with the prime core
-  // kept for the main thread and the efficiency cores for the OS (ARCHITECTURE.md §6).
-  Affinity::Get().PinCurrentThreadToPerformance();
+  // Newly spawned guest worker threads start on the performance cluster only (cpu3-6),
+  // keeping the prime core (cpu7) exclusive for Eclipse::Update once named.
+  Affinity::Get().PinCurrentThreadToPerformanceOnly();
   pthread_setname_np(pthread_self(), thread->name.c_str());
-  if (thread->name.rfind("Eclipse::Update", 0) == 0 ||
-      thread->name.rfind("DragonAge::Rend", 0) == 0) {
-    adpf::RegisterCurrentThread();
-  }
 
   {
     std::unique_lock<std::mutex> lock(WaitMutex());
@@ -220,6 +216,20 @@ void NameCurrentGuestThread(std::string_view name) {
     t_thread->name.assign(name);
   }
   SetGuestTraceThreadName(std::string(name));
+  // Apply 3-tier core isolation and Android ADPF boost once the game names its threads:
+  // Eclipse::Update owns the prime core exclusively; DragonAge::Render uses the
+  // performance cluster; audio workers stay on efficiency cores.
+  if (name.rfind("Eclipse::Update", 0) == 0) {
+    Affinity::Get().PinCurrentThreadToPrime();
+    adpf::RegisterCurrentThread();
+    XELOGI("CPU: pinned {} exclusively to prime core + ADPF", name);
+  } else if (name.rfind("DragonAge::Rend", 0) == 0) {
+    Affinity::Get().PinCurrentThreadToPerformanceOnly();
+    adpf::RegisterCurrentThread();
+    XELOGI("CPU: pinned {} to performance cluster + ADPF", name);
+  } else if (name.rfind("FMOD", 0) == 0 || name.rfind("Audio", 0) == 0) {
+    Affinity::Get().PinCurrentThreadToEfficiency();
+  }
 }
 
 void RecentSyncReport(std::string& out) {

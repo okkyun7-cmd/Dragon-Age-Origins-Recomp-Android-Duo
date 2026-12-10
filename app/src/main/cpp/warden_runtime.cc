@@ -710,8 +710,16 @@ bool Runtime::ApplyGlyphs() {
     fclose(file);
   }
   std::string error;
-  return glyphs::Apply(game_data_dir_, data_dir_ + "/override",
-                       data_dir_ + "/glyphs-applied.txt", set, &error);
+  const bool ok = glyphs::Apply(game_data_dir_, data_dir_ + "/override",
+                                data_dir_ + "/glyphs-applied.txt", set, &error);
+  bool hide_minimap = false;
+  if (FILE* file = fopen((data_dir_ + "/hide-minimap").c_str(), "r")) {
+    char word[16] = {};
+    hide_minimap = fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0;
+    fclose(file);
+  }
+  glyphs::ApplyMinimapVisibility(game_data_dir_, data_dir_ + "/override", hide_minimap);
+  return ok;
 }
 
 bool Runtime::BootGuest() {

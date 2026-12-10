@@ -32,6 +32,10 @@ endforeach()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# RP Duo (CQ7790S, Cortex-A720/A520) / modern ARM64 handhelds: enable ARMv8.2-A LSE
+# atomics, RCPC, FP16, and DotProd for C/C++ translation units (leaving GAS ASM untouched).
+set(DAO_ARM64_MARCH "$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a+lse+rcpc+fp16+dotprod>")
+
 get_filename_component(DAO_REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 # The owner (2026-11-02): no path of the build machine in what is built - the debug
@@ -152,7 +156,8 @@ target_compile_options(warden_runtime PRIVATE
     # -g and the assertions stay). At -O0 the GPU command processor was the limit at
     # Ostagar: about 8 frames a second with about 3,275 draws a frame, the title's
     # Render thread spinning while the host worked through its command buffers.
-    -O2)
+    -O2
+    ${DAO_ARM64_MARCH})
 
 # xenia/base/platform.h detects __ANDROID__ and sets XE_PLATFORM_ANDROID itself, and
 # vulkan_api.h derives VK_USE_PLATFORM_ANDROID_KHR from that - so no platform defines
@@ -280,8 +285,8 @@ include("${CMAKE_BINARY_DIR}/ffmpeg-android.cmake")
 # symbol a shared library could have preempted - the link fails on exactly that otherwise.
 # Linked statically into libwarden.so, so nothing outside it needs FFmpeg's symbols.
 set_target_properties(libavutil libavcodec PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_options(libavutil PRIVATE -O2 -fvisibility=hidden)
-target_compile_options(libavcodec PRIVATE -O2 -fvisibility=hidden)
+target_compile_options(libavutil PRIVATE -O2 -fvisibility=hidden ${DAO_ARM64_MARCH})
+target_compile_options(libavcodec PRIVATE -O2 -fvisibility=hidden ${DAO_ARM64_MARCH})
 
 # The decoder, compiled from DAORecomp's sources unmodified: dao_compat/ comes first on
 # the include path and stands in for the parts of DAORecomp's runtime they include
@@ -299,7 +304,7 @@ target_include_directories(warden_xma_decoder PRIVATE
     "${XE_TP}/FFmpeg"
     "${XE_TP}/ffmpeg-xenia"
     ${DAO_RUNTIME_INCLUDES})
-target_compile_options(warden_xma_decoder PRIVATE -w -fexceptions -frtti -O2)
+target_compile_options(warden_xma_decoder PRIVATE -w -fexceptions -frtti -O2 ${DAO_ARM64_MARCH})
 
 # --------------------------------------------------------------- mods (PLAN 10.13)
 # DAORecomp's PC-to-360 mod converter: five of its files from the pinned checkout as they
@@ -433,7 +438,7 @@ target_include_directories(warden_ffx PRIVATE
     "${FFX_SDK}/src/backends/shared"
     "${XE_TP}/Vulkan-Headers/include")
 target_compile_definitions(warden_ffx PRIVATE FFX_FSR3UPSCALER=1 FFX_FI=1 FFX_OF=1 FFX_GCC=1)
-target_compile_options(warden_ffx PRIVATE -w -O2 -fexceptions -frtti
+target_compile_options(warden_ffx PRIVATE -w -O2 -fexceptions -frtti ${DAO_ARM64_MARCH}
     "-include${CMAKE_CURRENT_LIST_DIR}/ffx_compat/warden_ffx_compat.h")
 
 # --------------------------------------------------------------- frame generation (PLAN 9.14)
@@ -481,7 +486,7 @@ target_include_directories(warden_lsfg PRIVATE
     "${LSFG}/lsfg-vk-backend/include"
     "${LSFG}/lsfg-vk-backend/src"
     "${XE_TP}/Vulkan-Headers/include")
-target_compile_options(warden_lsfg PRIVATE -O2 -fexceptions -frtti -Wno-unused-parameter)
+target_compile_options(warden_lsfg PRIVATE -O2 -fexceptions -frtti -Wno-unused-parameter ${DAO_ARM64_MARCH})
 
 # --------------------------------------------------------------- an imported Vulkan driver (PLAN 9.23)
 # libadrenotools (third_party/libadrenotools, BSD 2-Clause - THIRD_PARTY.md): the system's
@@ -618,7 +623,8 @@ target_compile_options(warden PRIVATE
     # every guest function call, and at -O0 its relaxed atomics and the thread-local
     # ring lookup were out-of-line calls - with the rest of the -O0 runtime, about a
     # fifth of the title's two busiest threads at Ostagar (simpleperf, run 177).
-    -O2)
+    -O2
+    ${DAO_ARM64_MARCH})
 
 # lld stops after 20 errors by default, which during bring-up means every link
 # failure looks like it has exactly 20 causes and the list changes between runs

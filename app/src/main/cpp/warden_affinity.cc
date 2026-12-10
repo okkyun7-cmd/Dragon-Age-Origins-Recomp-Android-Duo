@@ -153,6 +153,25 @@ bool Affinity::PinCurrentThreadToPerformance() {
   return PinTo(Cluster::kPerformance);
 }
 
+bool Affinity::PinCurrentThreadToPerformanceOnly() {
+  Detect();
+  const std::vector<int>& targets = performance_.empty() ? prime_ : performance_;
+  if (targets.empty()) {
+    return false;
+  }
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  for (int core : targets) {
+    CPU_SET(core, &set);
+  }
+  if (sched_setaffinity(0, sizeof(set), &set) != 0) {
+    last_error_ = std::string("sched_setaffinity: ") + std::strerror(errno);
+    XELOGW("could not pin thread to performance-only: {}", last_error_);
+    return false;
+  }
+  return true;
+}
+
 bool Affinity::PinCurrentThreadToEfficiency() {
   Detect();
   if (efficiency_.empty()) {

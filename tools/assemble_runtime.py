@@ -184,6 +184,60 @@ WARDEN_IDLE_WAIT = (
     "  void signal_all_when_blocking() {}\n"
     "};\n")
 
+# Duo optimization: Logging Writer does not need 1,000 wakes/sec busy-spinning during
+# gameplay (~4.8% CPU wasted). Sleep 16 ms while active (100 ms while host is idle).
+WARDEN_LOG_WAIT = (
+    "\n"
+    "#include <atomic>\n"
+    "#include <chrono>\n"
+    "#include <thread>\n"
+    "extern \"C\" int warden_host_idle();\n"
+    "class WardenLogWaitStrategy {\n"
+    " public:\n"
+    "  disruptorplus::sequence_t wait_until_published(\n"
+    "      disruptorplus::sequence_t sequence, size_t count,\n"
+    "      const std::atomic<disruptorplus::sequence_t>* const sequences[]) {\n"
+    "    return wait_until_published(sequence, count, sequences,\n"
+    "                                std::chrono::steady_clock::time_point::max());\n"
+    "  }\n"
+    "\n"
+    "  template <typename Rep, typename Period>\n"
+    "  disruptorplus::sequence_t wait_until_published(\n"
+    "      disruptorplus::sequence_t sequence, size_t count,\n"
+    "      const std::atomic<disruptorplus::sequence_t>* const sequences[],\n"
+    "      const std::chrono::duration<Rep, Period>& timeout) {\n"
+    "    return wait_until_published(sequence, count, sequences,\n"
+    "                                std::chrono::high_resolution_clock::now() + timeout);\n"
+    "  }\n"
+    "\n"
+    "  template <typename Clock, typename Duration>\n"
+    "  disruptorplus::sequence_t wait_until_published(\n"
+    "      disruptorplus::sequence_t sequence, size_t count,\n"
+    "      const std::atomic<disruptorplus::sequence_t>* const sequences[],\n"
+    "      const std::chrono::time_point<Clock, Duration>& timeout_time) {\n"
+    "    disruptorplus::sequence_t result =\n"
+    "        disruptorplus::minimum_sequence_after(sequence, count, sequences);\n"
+    "    while (disruptorplus::difference(result, sequence) < 0) {\n"
+    "      const auto now = Clock::now();\n"
+    "      if (timeout_time < now) {\n"
+    "        return result;\n"
+    "      }\n"
+    "      const auto left = timeout_time - now;\n"
+    "      const auto nap = warden_host_idle() ? std::chrono::milliseconds(100)\n"
+    "                                          : std::chrono::milliseconds(16);\n"
+    "      if (left > nap) {\n"
+    "        std::this_thread::sleep_for(nap);\n"
+    "      } else {\n"
+    "        std::this_thread::sleep_for(left);\n"
+    "      }\n"
+    "      result = disruptorplus::minimum_sequence_after(sequence, count, sequences);\n"
+    "    }\n"
+    "    return result;\n"
+    "  }\n"
+    "\n"
+    "  void signal_all_when_blocking() {}\n"
+    "};\n")
+
 # (file, description, find, replace). Every one must match exactly once.
 EDITS = [
     # A WAIT_REG_MEM the command processor sits in for a second is waiting on
@@ -6785,15 +6839,15 @@ EDITS = [
      "using WaitStrat = dp::spin_wait_strategy;\n",
      "using WaitStrat = WardenIdleWaitStrategy;  // DAO/Warden (BUG-058)\n"),
     (LOGGING_C, "BUG-058: the log writer's wait naps while the host is idle - the strategy",
-     SPIN_STRATEGY_H, SPIN_STRATEGY_H + WARDEN_IDLE_WAIT),
+     SPIN_STRATEGY_H, SPIN_STRATEGY_H + WARDEN_LOG_WAIT),
     (LOGGING_C, "BUG-058: the log writer's wait naps while the host is idle - used",
      "  dp::spin_wait_strategy wait_strategy_;\n"
      "  dp::multi_threaded_claim_strategy<dp::spin_wait_strategy> claim_strategy_;\n"
      "  dp::sequence_barrier<dp::spin_wait_strategy> consumed_;\n",
-     "  // DAO/Warden (BUG-058): napping while the host is idle.\n"
-     "  WardenIdleWaitStrategy wait_strategy_;\n"
-     "  dp::multi_threaded_claim_strategy<WardenIdleWaitStrategy> claim_strategy_;\n"
-     "  dp::sequence_barrier<WardenIdleWaitStrategy> consumed_;\n"),
+     "  // DAO/Warden (BUG-058 + Duo opt): 16ms nap while active, 100ms while idle.\n"
+     "  WardenLogWaitStrategy wait_strategy_;\n"
+     "  dp::multi_threaded_claim_strategy<WardenLogWaitStrategy> claim_strategy_;\n"
+     "  dp::sequence_barrier<WardenLogWaitStrategy> consumed_;\n"),
     (VKI_C, "PLAN 9.23: the Vulkan loader from the app (an imported driver) - the declaration",
      "namespace xe {\n"
      "namespace ui {\n"

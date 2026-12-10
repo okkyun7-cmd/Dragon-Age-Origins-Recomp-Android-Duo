@@ -5,15 +5,18 @@
 // its next load (BUG-061, run 350). On Android only - zlib and the file system;
 // warden_glyphs.cc is the part the computer can check (tools/check_glyphs.py).
 
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zlib.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 #include "warden_glyphs.h"
 #include "xenia/base/logging.h"
@@ -217,6 +220,153 @@ bool Apply(const std::string& game_data_dir, const std::string& override_root,
   WriteFile(record, text);
   XELOGI("glyphs: {} prompts, {} descriptions written to {}", SetName(set), written.size(),
          override_root);
+  return true;
+}
+
+namespace {
+
+bool ReadErfEntry(const std::string& erf_path, const char* target_name, std::string& out,
+                  std::string* error) {
+  std::string erf;
+  if (!ReadFile(erf_path, erf)) {
+    *error = "cannot read " + erf_path;
+    return false;
+  }
+  const auto* bytes = reinterpret_cast<const uint8_t*>(erf.data());
+  if (erf.size() < kErfHeader || erf.compare(0, 8, "ERF V2.1") != 0) {
+    *error = erf_path + " is not an ERF V2.1 archive";
+    return false;
+  }
+  const uint32_t count = Le32(bytes + 0x10);
+  if (kErfHeader + uint64_t(count) * kErfEntry > erf.size()) {
+    *error = erf_path + ": its index runs past the end";
+    return false;
+  }
+  const size_t target_len = strlen(target_name);
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint8_t* entry = bytes + kErfHeader + size_t(i) * kErfEntry;
+    const size_t name_len = strnlen(reinterpret_cast<const char*>(entry), 32);
+    if (name_len != target_len || strncasecmp(reinterpret_cast<const char*>(entry), target_name,
+                                              target_len) != 0) {
+      continue;
+    }
+    const uint32_t offset = Le32(entry + 32);
+    const uint32_t stored = Le32(entry + 36);
+    const uint32_t size = Le32(entry + 40);
+    if (uint64_t(offset) + stored > erf.size()) {
+      *error = std::string(target_name) + " runs past the end of the archive";
+      return false;
+    }
+    out.assign(size, '\0');
+    if (stored == size) {
+      memcpy(out.data(), bytes + offset, size);
+    } else {
+      uLongf length = size;
+      const int result = uncompress(reinterpret_cast<Bytef*>(out.data()), &length,
+                                    bytes + offset, stored);
+      if (result != Z_OK || length != size) {
+        *error = std::string(target_name) + ": zlib says " + std::to_string(result);
+        return false;
+      }
+    }
+    return true;
+  }
+  *error = std::string(target_name) + " not found in " + erf_path;
+  return false;
+}
+
+}  // namespace
+
+bool ApplyMinimapVisibility(const std::string& game_data_dir, const std::string& override_root,
+                            bool hide_minimap) {
+  const std::string folder = override_root + "/" + kPatchFolder;
+  const std::string target = folder + "/combinedhud.gfx";
+  if (!hide_minimap) {
+    unlink(target.c_str());
+    XELOGI("minimap: top-right HUD minimap visible (default)");
+    return true;
+  }
+  const std::string erf_path = game_data_dir + "/packages/core/data/guiexport.erf";
+  std::string raw;
+  std::string error;
+  if (!ReadErfEntry(erf_path, "combinedhud.gfx", raw, &error)) {
+    XELOGE("minimap: {}", error);
+    return false;
+  }
+  if (raw.size() < 8) {
+    XELOGE("minimap: combinedhud.gfx too small ({} bytes)", raw.size());
+    return false;
+  }
+  const bool compressed =
+      (raw[0] == 'C' && raw[1] == 'F' && raw[2] == 'X') ||
+      (raw[0] == 'C' && raw[1] == 'W' && raw[2] == 'S');
+  const bool uncompressed_sig =
+      (raw[0] == 'G' && raw[1] == 'F' && raw[2] == 'X') ||
+      (raw[0] == 'F' && raw[1] == 'W' && raw[2] == 'S');
+  if (!compressed && !uncompressed_sig) {
+    XELOGE("minimap: unexpected combinedhud.gfx signature");
+    return false;
+  }
+  std::string full;
+  if (compressed) {
+    const uint32_t total_len = Le32(reinterpret_cast<const uint8_t*>(raw.data()) + 4);
+    if (total_len < 8 || total_len > 4u * 1024u * 1024u) {
+      XELOGE("minimap: implausible combinedhud.gfx length {}", total_len);
+      return false;
+    }
+    full.resize(total_len);
+    memcpy(full.data(), raw.data(), 8);
+    uLongf dest_len = total_len - 8;
+    const int res = uncompress(reinterpret_cast<Bytef*>(full.data() + 8), &dest_len,
+                               reinterpret_cast<const Bytef*>(raw.data() + 8),
+                               uLong(raw.size() - 8));
+    if (res != Z_OK || dest_len != total_len - 8) {
+      XELOGE("minimap: combinedhud.gfx zlib uncompress failed ({})", res);
+      return false;
+    }
+  } else {
+    full = std::move(raw);
+  }
+  // CombinedHUD.LoadMinimap body (22 bytes):
+  //   Push "Minimap.gfx", 1, r1, "MM"; GetMember; Push "loadMovie"; CallMethod; Pop
+  static constexpr uint8_t kLoadMinimapBody[22] = {
+      0x96, 0x0B, 0x00, 0x08, 0x0C, 0x07, 0x01, 0x00, 0x00, 0x00, 0x04,
+      0x01, 0x08, 0x0D, 0x4E, 0x96, 0x02, 0x00, 0x08, 0x0B, 0x52, 0x17};
+  static constexpr uint8_t kReturnUndefined[22] = {
+      0x96, 0x01, 0x00, 0x03, 0x3E, 0, 0, 0, 0, 0, 0,
+      0,    0,    0,    0,    0,    0, 0, 0, 0, 0, 0};
+  const std::string_view full_view(full);
+  const std::string_view needle(reinterpret_cast<const char*>(kLoadMinimapBody),
+                                sizeof(kLoadMinimapBody));
+  const size_t pos = full_view.find(needle);
+  if (pos == std::string_view::npos || full_view.find("Minimap.gfx") == std::string_view::npos) {
+    XELOGE("minimap: LoadMinimap bytecode pattern not found in combinedhud.gfx");
+    return false;
+  }
+  memcpy(full.data() + pos, kReturnUndefined, sizeof(kReturnUndefined));
+
+  std::string out;
+  if (compressed) {
+    uLongf comp_len = compressBound(uLong(full.size() - 8));
+    out.resize(8 + comp_len);
+    memcpy(out.data(), full.data(), 8);
+    const int res = compress(reinterpret_cast<Bytef*>(out.data() + 8), &comp_len,
+                             reinterpret_cast<const Bytef*>(full.data() + 8),
+                             uLong(full.size() - 8));
+    if (res != Z_OK) {
+      XELOGE("minimap: combinedhud.gfx zlib compress failed ({})", res);
+      return false;
+    }
+    out.resize(8 + comp_len);
+  } else {
+    out = std::move(full);
+  }
+  if (!MakeDirectories(folder) || !WriteFile(target, out)) {
+    XELOGE("minimap: failed to write {}", target);
+    return false;
+  }
+  XELOGI("minimap: top-right HUD minimap hidden via patched combinedhud.gfx ({} bytes)",
+         out.size());
   return true;
 }
 

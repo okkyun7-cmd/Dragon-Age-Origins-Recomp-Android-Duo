@@ -224,6 +224,13 @@ final class Options {
                     "게임 기본 설정: 플레이 중 화면 모서리를 어둡게 처리.",
                     "모서리 어두워짐 효과를 제거합니다.",
                 }),
+        new Option("hide-minimap", "상단 미니맵 숨기기", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기"},
+                new String[] {
+                    "게임 기본 설정: 상단 화면 우상단에 원형 미니맵을 표시합니다.",
+                    "상단 우상단 원형 미니맵을 완전히 숨깁니다. 하단 듀오 지도와 전체 지도는 유지되며, FSR 3.1 끄기 시 깜빡임도 사라집니다.",
+                }),
         new Option("shader-math", "셰이더 연산 정밀도", "exact", false,
                 new String[] {"exact", "fast"},
                 new String[] {"정확함", "고속 (Fast)"},
@@ -521,6 +528,7 @@ final class Options {
             case "shadows":
             case "post-processing":
             case "vignette":
+            case "hide-minimap":
             case "shader-math":
             case "eco-shading":
             case "anisotropic":

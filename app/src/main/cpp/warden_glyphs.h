@@ -44,6 +44,12 @@ std::map<std::string, std::string> PatchAtlases(
 bool Apply(const std::string& game_data_dir, const std::string& override_root,
            const std::string& record, Set set, std::string* error);
 
+// Hides the top-right HUD minimap (Minimap.gfx) by patching CombinedHUD.LoadMinimap in
+// combinedhud.gfx into packages/core/patch/combinedhud.gfx, leaving the bottom Duo screen
+// map and the full-screen area map (map.gfx) intact. Removes the override when off.
+bool ApplyMinimapVisibility(const std::string& game_data_dir, const std::string& override_root,
+                            bool hide_minimap);
+
 }  // namespace warden::glyphs
 
 #endif  // WARDEN_GLYPHS_H_

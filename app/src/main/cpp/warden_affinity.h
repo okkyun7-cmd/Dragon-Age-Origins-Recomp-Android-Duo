@@ -42,6 +42,10 @@ class Affinity {
   // better choice for anything that should keep running while the prime core is
   // thermally throttled.
   bool PinCurrentThreadToPerformance();
+  // Performance cluster ONLY (excluding the prime core when a middle performance cluster
+  // exists): keeps DragonAge::Render, GPU Commands, and worker threads on the 2.4 GHz
+  // cores so Eclipse::Update has exclusive access to the 2.8 GHz prime core.
+  bool PinCurrentThreadToPerformanceOnly();
   // Efficiency cluster only: keeps background workers (audio, logging) off the big/prime
   // cores so Eclipse::Update and DragonAge::Render suffer less cache/scheduler contention.
   bool PinCurrentThreadToEfficiency();
