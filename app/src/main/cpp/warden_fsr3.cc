@@ -100,6 +100,9 @@ void RenderSize(uint32_t& width, uint32_t& height) {
       if (!std::strcmp(word, "balanced")) {
         return Size{880, 660};
       }
+      if (!std::strcmp(word, "medium")) {
+        return Size{800, 600};
+      }
       if (!std::strcmp(word, "performance")) {
         return Size{720, 540};
       }
@@ -117,6 +120,9 @@ void RenderSize(uint32_t& width, uint32_t& height) {
     }
     if (!std::strcmp(word, "balanced")) {
       return Size{1120, 630};
+    }
+    if (!std::strcmp(word, "medium")) {
+      return Size{1040, 585};
     }
     if (!std::strcmp(word, "quality")) {
       return Size{1280, 720};

@@ -137,12 +137,13 @@ final class Options {
                     "115°", "120°"},
                 fovDetails("대화 및 컷신 카메라 시야각.")),
         new Option("fsr3", "FSR 3.1", "off", false,
-                new String[] {"off", "quality", "balanced", "performance", "ultra"},
-                new String[] {"끄기", "품질", "균형", "성능", "초고성능"},
+                new String[] {"off", "quality", "balanced", "medium", "performance", "ultra"},
+                new String[] {"끄기", "품질", "균형", "균형+", "성능", "초고성능"},
                 new String[] {
                     "FSR 3.1 미사용: 렌더링 해상도 + 업스케일링 설정으로 출력(가장 가벼움).",
                     "1280×720 렌더링 후 FSR 3.1로 1080p 재구성: 가장 선명하지만 GPU 부하 큼.",
                     "1120×630 렌더링 후 1080p 재구성.",
+                    "1040×585 렌더링 후 1080p 재구성(RP Duo 일반 모드 추천: 균형급 화질 + 프레임 여유).",
                     "960×540 렌더링 후 1080p 재구성: 성능과 화질 균형.",
                     "640×360 렌더링 후 1080p 재구성: 가장 빠르지만 화면과 HUD가 부드러워짐.",
                 }),
@@ -308,6 +309,13 @@ final class Options {
                 new String[] {
                     "NaN을 보존하는 NMin/NMax/NClamp 연산을 에뮬레이션합니다.",
                     "GPU 네이티브 FMin/FMax/FClamp 명령을 사용해 셰이더 명령 수를 줄입니다(재시작 필요).",
+                }).inGroup("experimental"),
+        new Option("fp16-shaders", "Adreno FP16 셰이더 가속 (Duo)", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기 (고속)"},
+                new String[] {
+                    "기본 FP32 픽셀 셰이더 연산을 사용합니다.",
+                    "픽셀 셰이더 부동소수점 연산에 RelaxedPrecision(FP16)을 적용해 해상도 저하 없이 Adreno 722 처리량·발열을 개선합니다(재시작 필요).",
                 }).inGroup("experimental"),
         new Option("transfer-cutout", "오버라이트 전송 생략 (Cut-out)", "on", false,
                 new String[] {"on", "off"},
@@ -541,6 +549,7 @@ final class Options {
             case "no-sample-mask":
             case "implicit-lod":
             case "no-nmin":
+            case "fp16-shaders":
             case "transfer-cutout":
                 return TAB_VISUAL;
             default:

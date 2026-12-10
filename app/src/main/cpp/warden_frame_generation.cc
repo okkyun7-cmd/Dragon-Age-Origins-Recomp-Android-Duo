@@ -97,8 +97,8 @@ uint32_t SettingCount(const std::string& setting) {
 
 // FSR 3.1's frame generation needs FSR 3.1 itself on (warden_upscale.cc's settings).
 bool Fsr3On(const std::string& setting) {
-  return setting == "quality" || setting == "balanced" || setting == "performance" ||
-         setting == "ultra";
+  return setting == "quality" || setting == "balanced" || setting == "medium" ||
+         setting == "performance" || setting == "ultra";
 }
 
 // The UI pass's push constants (warden_framegen_ui.cs.glsl).

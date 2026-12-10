@@ -890,12 +890,15 @@ class WardenUpscaler::Impl {
   const char* last_reason_ = nullptr;
   // PLAN 10.9: FSR 3.1's sharpening (files/fsr3-sharpen), kSharpness or 0.
   float sharpness_ = kSharpness;
+  // Duo opt: 32-bit R11G11B10F for FSR 3.1 upscaled output when supported & FG off,
+  // halving 1080p VRAM bandwidth (8.3 MB vs 16.6 MB per write/read).
+  VkFormat upscaled_format_ = VK_FORMAT_R16G16B16A16_SFLOAT;
 };
 
 bool WardenUpscaler::Impl::Initialize() {
   const std::string setting = SettingWord("fsr3");
-  enabled_ = setting == "quality" || setting == "balanced" || setting == "performance" ||
-             setting == "ultra";
+  enabled_ = setting == "quality" || setting == "balanced" || setting == "medium" ||
+             setting == "performance" || setting == "ultra";
   // PLAN 10.9: files/fsr3-sharpen holding "off" leaves out FSR 3.1's sharpening pass
   // (RCAS, about 0.5 ms a frame at 1080p) - an Options row, on unless chosen.
   sharpness_ = SettingWord("fsr3-sharpen") == "off" ? 0.0f : kSharpness;
@@ -927,6 +930,7 @@ bool WardenUpscaler::Impl::Initialize() {
     ::warden::deck::SetRenderNote(::warden::deck::RenderNote::kFsr3,
                                   setting == "quality"    ? "Quality"
                                   : setting == "balanced" ? "Balanced"
+                                  : setting == "medium"   ? "Balanced+"
                                   : setting == "ultra"    ? "Ultra performance"
                                                           : "Performance");
   }
@@ -1220,6 +1224,20 @@ bool WardenUpscaler::Impl::Initialize() {
   const std::string lut_setting = SettingWord("fsr3-lut");
   lut_alternate_ = lut_setting == "alternate";
   lut_ = lut_setting != "off";
+  upscaled_format_ = VK_FORMAT_R16G16B16A16_SFLOAT;
+  if (!fg_enabled_) {
+    VkFormatProperties fmt_props = {};
+    ifn.vkGetPhysicalDeviceFormatProperties(device->physical_device(),
+                                            VK_FORMAT_B10G11R11_UFLOAT_PACK32, &fmt_props);
+    constexpr VkFormatFeatureFlags kNeeded =
+        VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+        VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+    if ((fmt_props.optimalTilingFeatures & kNeeded) == kNeeded) {
+      upscaled_format_ = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+      XELOGI("FSR 3.1: using 32-bit B10G11R11_UFLOAT_PACK32 for upscaled output (-50% bandwidth)");
+    }
+  }
   XELOGI("FSR 3.1: the history reprojected with {}",
          lut_alternate_ ? "the Lanczos lookup table, alternating with the reference weights "
                           "each timed window (files/fsr3-lut)"
@@ -2351,7 +2369,7 @@ void WardenUpscaler::Impl::OnSwap(VkImageView& view, uint32_t& width, uint32_t& 
                             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                             "motion vector") ||
-               !EnsureImage(upscaled_, VK_FORMAT_R16G16B16A16_SFLOAT, display_width,
+               !EnsureImage(upscaled_, upscaled_format_, display_width,
                             display_height,
                             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
