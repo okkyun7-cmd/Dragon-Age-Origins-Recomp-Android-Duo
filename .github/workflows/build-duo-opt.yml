@@ -93,8 +93,7 @@ jobs:
               "#define PPC_IMAGE_BASE 0x82000000ULL\n"
               "#define PPC_IMAGE_SIZE 0x01590000ULL\n"
               "#define PPC_CODE_BASE 0x82090000ULL\n"
-              "#define PPC_CODE_SIZE 0x01180000ULL\n"
-              "#define PPC_CONFIG_NON_VOLATILE_AS_LOCAL\n",
+              "#define PPC_CODE_SIZE 0x01180000ULL\n",
               encoding="utf-8",
           )
           (ppc_dir / "ppc_context.h").write_text(
