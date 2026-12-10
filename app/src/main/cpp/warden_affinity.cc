@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 #include "xenia/base/logging.h"
 
@@ -64,60 +65,60 @@ Affinity& Affinity::Get() {
 }
 
 void Affinity::Detect() {
-  if (detected_) {
-    return;
-  }
-  detected_ = true;
+  static std::once_flag once;
+  std::call_once(once, [this]() {
+    detected_ = true;
 
-  // CPU_SETSIZE is the ceiling on what sched_setaffinity can address anyway, so there
-  // is no point looking further than that.
-  for (int cpu = 0; cpu < CPU_SETSIZE && cpu < 64; ++cpu) {
-    uint64_t freq = ReadMaxFreqKhz(cpu);
-    if (!freq) {
-      continue;
+    // CPU_SETSIZE is the ceiling on what sched_setaffinity can address anyway, so there
+    // is no point looking further than that.
+    for (int cpu = 0; cpu < CPU_SETSIZE && cpu < 64; ++cpu) {
+      uint64_t freq = ReadMaxFreqKhz(cpu);
+      if (!freq) {
+        continue;
+      }
+      cores_.push_back(Core{cpu, freq, Cluster::kEfficiency});
     }
-    cores_.push_back(Core{cpu, freq, Cluster::kEfficiency});
-  }
-  if (cores_.empty()) {
-    last_error_ = "no cpufreq nodes readable";
-    XELOGW("CPU topology unknown: {}", last_error_);
-    return;
-  }
-
-  uint64_t highest = 0;
-  uint64_t lowest = UINT64_MAX;
-  for (const Core& core : cores_) {
-    highest = std::max(highest, core.max_freq_khz);
-    lowest = std::min(lowest, core.max_freq_khz);
-  }
-
-  for (Core& core : cores_) {
-    if (core.max_freq_khz == highest) {
-      core.cluster = Cluster::kPrime;
-      prime_.push_back(core.index);
-    } else if (core.max_freq_khz == lowest) {
-      core.cluster = Cluster::kEfficiency;
-      efficiency_.push_back(core.index);
-    } else {
-      core.cluster = Cluster::kPerformance;
-      performance_.push_back(core.index);
+    if (cores_.empty()) {
+      last_error_ = "no cpufreq nodes readable";
+      XELOGW("CPU topology unknown: {}", last_error_);
+      return;
     }
-  }
 
-  // A machine whose cores all share one frequency has no clusters to speak of, and
-  // everything would land in "prime". Say so rather than pinning the guest thread to
-  // all eight cores and calling it an optimisation.
-  if (highest == lowest) {
-    last_error_ = "all cores report the same maximum frequency; no clusters";
-    XELOGI("CPU topology: {} uniform cores, pinning disabled", cores_.size());
-    prime_.clear();
-    performance_.clear();
-    efficiency_.clear();
-    return;
-  }
+    uint64_t highest = 0;
+    uint64_t lowest = UINT64_MAX;
+    for (const Core& core : cores_) {
+      highest = std::max(highest, core.max_freq_khz);
+      lowest = std::min(lowest, core.max_freq_khz);
+    }
 
-  XELOGI("CPU topology: prime {} / performance {} / efficiency {}", JoinCores(prime_),
-         JoinCores(performance_), JoinCores(efficiency_));
+    for (Core& core : cores_) {
+      if (core.max_freq_khz == highest) {
+        core.cluster = Cluster::kPrime;
+        prime_.push_back(core.index);
+      } else if (core.max_freq_khz == lowest) {
+        core.cluster = Cluster::kEfficiency;
+        efficiency_.push_back(core.index);
+      } else {
+        core.cluster = Cluster::kPerformance;
+        performance_.push_back(core.index);
+      }
+    }
+
+    // A machine whose cores all share one frequency has no clusters to speak of, and
+    // everything would land in "prime". Say so rather than pinning the guest thread to
+    // all eight cores and calling it an optimisation.
+    if (highest == lowest) {
+      last_error_ = "all cores report the same maximum frequency; no clusters";
+      XELOGI("CPU topology: {} uniform cores, pinning disabled", cores_.size());
+      prime_.clear();
+      performance_.clear();
+      efficiency_.clear();
+      return;
+    }
+
+    XELOGI("CPU topology: prime {} / performance {} / efficiency {}", JoinCores(prime_),
+           JoinCores(performance_), JoinCores(efficiency_));
+  });
 }
 
 bool Affinity::PinTo(Cluster minimum_cluster) {

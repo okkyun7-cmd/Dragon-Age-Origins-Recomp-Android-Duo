@@ -227,7 +227,8 @@ void NameCurrentGuestThread(std::string_view name) {
     Affinity::Get().PinCurrentThreadToPerformanceOnly();
     adpf::RegisterCurrentThread();
     XELOGI("CPU: pinned {} to performance cluster + ADPF", name);
-  } else if (name.rfind("FMOD", 0) == 0 || name.rfind("Audio", 0) == 0) {
+  } else if (name.rfind("FMOD", 0) == 0 || name.rfind("Audio", 0) == 0 ||
+             name.rfind("XAudio", 0) == 0) {
     Affinity::Get().PinCurrentThreadToEfficiency();
   }
 }

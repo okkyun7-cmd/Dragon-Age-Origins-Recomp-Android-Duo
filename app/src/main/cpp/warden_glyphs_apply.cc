@@ -275,6 +275,39 @@ bool ReadErfEntry(const std::string& erf_path, const char* target_name, std::str
   return false;
 }
 
+bool ZlibInflate(const uint8_t* src, size_t src_len, std::string& out, int* zerr_out) {
+  z_stream zs = {};
+  zs.next_in = const_cast<Bytef*>(src);
+  zs.avail_in = uInt(src_len);
+  int res = inflateInit(&zs);
+  if (res != Z_OK) {
+    if (zerr_out) *zerr_out = res;
+    return false;
+  }
+  out.clear();
+  uint8_t chunk[16384];
+  do {
+    zs.next_out = chunk;
+    zs.avail_out = sizeof(chunk);
+    res = inflate(&zs, Z_NO_FLUSH);
+    if (res != Z_OK && res != Z_STREAM_END) {
+      inflateEnd(&zs);
+      if (zerr_out) *zerr_out = res;
+      return false;
+    }
+    const size_t produced = sizeof(chunk) - zs.avail_out;
+    out.append(reinterpret_cast<const char*>(chunk), produced);
+    if (out.size() > 8u * 1024u * 1024u) {
+      inflateEnd(&zs);
+      if (zerr_out) *zerr_out = Z_MEM_ERROR;
+      return false;
+    }
+  } while (res != Z_STREAM_END);
+  inflateEnd(&zs);
+  if (zerr_out) *zerr_out = Z_OK;
+  return true;
+}
+
 }  // namespace
 
 bool ApplyMinimapVisibility(const std::string& game_data_dir, const std::string& override_root,
@@ -309,21 +342,16 @@ bool ApplyMinimapVisibility(const std::string& game_data_dir, const std::string&
   }
   std::string full;
   if (compressed) {
-    const uint32_t total_len = Le32(reinterpret_cast<const uint8_t*>(raw.data()) + 4);
-    if (total_len < 8 || total_len > 4u * 1024u * 1024u) {
-      XELOGE("minimap: implausible combinedhud.gfx length {}", total_len);
+    std::string body;
+    int zerr = Z_OK;
+    if (!ZlibInflate(reinterpret_cast<const uint8_t*>(raw.data() + 8), raw.size() - 8, body,
+                     &zerr)) {
+      XELOGE("minimap: combinedhud.gfx zlib inflate failed ({})", zerr);
       return false;
     }
-    full.resize(total_len);
-    memcpy(full.data(), raw.data(), 8);
-    uLongf dest_len = total_len - 8;
-    const int res = uncompress(reinterpret_cast<Bytef*>(full.data() + 8), &dest_len,
-                               reinterpret_cast<const Bytef*>(raw.data() + 8),
-                               uLong(raw.size() - 8));
-    if (res != Z_OK || dest_len != total_len - 8) {
-      XELOGE("minimap: combinedhud.gfx zlib uncompress failed ({})", res);
-      return false;
-    }
+    full.reserve(8 + body.size());
+    full.append(raw.data(), 8);
+    full.append(body);
   } else {
     full = std::move(raw);
   }
