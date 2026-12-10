@@ -6882,6 +6882,52 @@ EDITS = [
      "      fmt::format(\"{:08X}.vk.bin\", shader_storage_title_id_);\n",
      "      fmt::format(\"{:08X}{}.vk.bin\", shader_storage_title_id_,\n"
      "                  warden_vulkan_cache_suffix());  // DAO/Warden (PLAN 9.23): one a driver\n"),
+    (VPC_C, "Duo opt: force sync pipeline compilation for 1-shot portraits/thumbnails (<= 320px) - cache hit",
+     "  if (last_pipeline_ && last_pipeline_->first == description) {\n"
+     "    *pipeline_out = &last_pipeline_->second;\n"
+     "    return true;\n"
+     "  }\n"
+     "  auto it = pipelines_.find(description);\n"
+     "  if (it != pipelines_.end()) {\n"
+     "    last_pipeline_ = &*it;\n"
+     "    *pipeline_out = &it->second;\n"
+     "    return true;\n"
+     "  }\n",
+     "  // DAO/Warden (Duo opt): One-shot offscreen renders (146x146/160x160 HUD portraits\n"
+     "  // and save thumbnails, surface_pitch <= 320) are drawn once and never redrawn.\n"
+     "  // Compile them synchronously (and wait if an async placeholder is in flight) while\n"
+     "  // keeping the main 3D scene (> 320px) fully async to avoid gameplay stutter.\n"
+     "  const bool dao_sync_small_rt =\n"
+     "      register_file_.Get<reg::RB_SURFACE_INFO>().surface_pitch <= 320;\n"
+     "  auto dao_wait_if_placeholder = [&](VulkanPipelineCache::Pipeline& p) {\n"
+     "    if (!dao_sync_small_rt) {\n"
+     "      return;\n"
+     "    }\n"
+     "    for (int wait_ms = 0;\n"
+     "         wait_ms < 500 && p.is_placeholder.load(std::memory_order_acquire);\n"
+     "         ++wait_ms) {\n"
+     "      std::this_thread::sleep_for(std::chrono::milliseconds(1));\n"
+     "    }\n"
+     "  };\n"
+     "  if (last_pipeline_ && last_pipeline_->first == description) {\n"
+     "    dao_wait_if_placeholder(last_pipeline_->second);\n"
+     "    *pipeline_out = &last_pipeline_->second;\n"
+     "    return true;\n"
+     "  }\n"
+     "  auto it = pipelines_.find(description);\n"
+     "  if (it != pipelines_.end()) {\n"
+     "    dao_wait_if_placeholder(it->second);\n"
+     "    last_pipeline_ = &*it;\n"
+     "    *pipeline_out = &it->second;\n"
+     "    return true;\n"
+     "  }\n"),
+    (VPC_C, "Duo opt: force sync pipeline compilation for 1-shot portraits/thumbnails (<= 320px) - create",
+     "  bool use_async = cvars::async_shader_compilation &&\n"
+     "                   !creation_threads_.empty() && pixel_shader &&\n"
+     "                   placeholder_pixel_shader_ != VK_NULL_HANDLE;\n",
+     "  bool use_async = cvars::async_shader_compilation && !dao_sync_small_rt &&\n"
+     "                   !creation_threads_.empty() && pixel_shader &&\n"
+     "                   placeholder_pixel_shader_ != VK_NULL_HANDLE;\n"),
 ]
 
 

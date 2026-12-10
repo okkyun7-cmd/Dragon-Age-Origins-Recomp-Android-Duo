@@ -285,8 +285,8 @@ final class Options {
                 new String[] {"off", "on"},
                 new String[] {"끄기", "켜기 (끊김 감소)"},
                 new String[] {
-                    "동기 컴파일(권장: 캐릭터 초상화·썸네일이 비어 보이는 현상 방지).",
-                    "백그라운드 비동기 컴파일로 지역 이동 시 끊김 감소(초상화가 비어 보일 수 있음, 재시작 필요).",
+                    "동기 컴파일(기본값).",
+                    "본 화면은 백그라운드 비동기 컴파일로 끊김을 줄이고, 초상화·썸네일은 자동 동기 컴파일로 정상 표시합니다.",
                 }).inGroup("experimental"),
         new Option("no-sample-mask", "Adreno Early-Z (SampleMask 제거)", "off", false,
                 new String[] {"off", "on"},
