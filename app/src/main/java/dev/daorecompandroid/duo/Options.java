@@ -310,13 +310,6 @@ final class Options {
                     "NaN을 보존하는 NMin/NMax/NClamp 연산을 에뮬레이션합니다.",
                     "GPU 네이티브 FMin/FMax/FClamp 명령을 사용해 셰이더 명령 수를 줄입니다(재시작 필요).",
                 }).inGroup("experimental"),
-        new Option("fp16-shaders", "Adreno FP16 셰이더 가속 (Duo)", "off", false,
-                new String[] {"off", "on"},
-                new String[] {"끄기", "켜기 (고속)"},
-                new String[] {
-                    "기본 FP32 픽셀 셰이더 연산을 사용합니다.",
-                    "픽셀 셰이더 부동소수점 연산에 RelaxedPrecision(FP16)을 적용해 해상도 저하 없이 Adreno 722 처리량·발열을 개선합니다(재시작 필요).",
-                }).inGroup("experimental"),
         new Option("transfer-cutout", "오버라이트 전송 생략 (Cut-out)", "on", false,
                 new String[] {"on", "off"},
                 new String[] {"켜기 (권장)", "끄기"},
@@ -549,7 +542,6 @@ final class Options {
             case "no-sample-mask":
             case "implicit-lod":
             case "no-nmin":
-            case "fp16-shaders":
             case "transfer-cutout":
                 return TAB_VISUAL;
             default:

@@ -780,14 +780,6 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
     }
     fclose(file);
   }
-  if (FILE* file = fopen((capture_dir + "/fp16-shaders").c_str(), "r")) {
-    char word[16] = {};
-    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
-      setenv("DAO_HACK_FP16_PS", "1", 0);
-      XELOGI("GPU: Adreno FP16 RelaxedPrecision pixel shaders on (files/fp16-shaders)");
-    }
-    fclose(file);
-  }
   // PLAN 10.9: Options -> Shader math (files/shader-math), Exact unless chosen (the owner,
   // 2026-10-31). Fast: IEEE multiplication instead of the Xenos rule that zero times
   // anything is +0 (the translator's DAO_HACK_NO_MUL_ZERO) - not exact, 0 * inf becomes
