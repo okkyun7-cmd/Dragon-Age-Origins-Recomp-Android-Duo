@@ -50,24 +50,20 @@ jobs:
       - name: Stage on-device compiler toolchain from official release APK
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request, zipfile
+          import os, urllib.request, zipfile
           from pathlib import Path
 
-          api_url = "https://api.github.com/repos/mabencs/Dragon-Age-Origins-Recomp-Android-Duo/releases/latest"
-          req = urllib.request.Request(api_url, headers={"User-Agent": "dao-duo-opt-ci"})
-          with urllib.request.urlopen(req) as r:
-              rel = json.loads(r.read().decode("utf-8"))
-          apk_url = None
-          for asset in rel.get("assets", []):
-              if asset.get("name", "").endswith(".apk"):
-                  apk_url = asset["browser_download_url"]
-                  print("Using release APK:", asset["name"])
-                  break
-          if not apk_url:
-              raise RuntimeError("No APK asset found in latest release")
-
+          apk_url = "https://github.com/mabencs/Dragon-Age-Origins-Recomp-Android-Duo/releases/download/v0.2.8-alpha/dao-recomp-android-0.2.8-alpha.apk"
+          print("Downloading:", apk_url)
           apk_path = Path(os.environ["RUNNER_TEMP"]) / "official.apk"
-          urllib.request.urlretrieve(apk_url, apk_path)
+          req = urllib.request.Request(apk_url, headers={"User-Agent": "dao-duo-opt-ci"})
+          with urllib.request.urlopen(req) as resp, open(apk_path, "wb") as out:
+              while True:
+                  chunk = resp.read(1 << 20)
+                  if not chunk:
+                      break
+                  out.write(chunk)
+          print(f"Downloaded official APK ({apk_path.stat().st_size:,} bytes)")
 
           stage = Path("build/gamecode-stage")
           mapping = {
