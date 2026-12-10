@@ -70,6 +70,7 @@ jobs:
               "lib/arm64-v8a/libllvm.so": stage / "jniLibs/arm64-v8a/libllvm.so",
               "lib/arm64-v8a/libxenonrecomp.so": stage / "jniLibs/arm64-v8a/libxenonrecomp.so",
               "assets/gamecode/toolchain.zip": stage / "assets/gamecode/toolchain.zip",
+              "assets/gamecode/toolchain.version": stage / "assets/gamecode/toolchain.version",
           }
           with zipfile.ZipFile(apk_path, "r") as z:
               for src, dst in mapping.items():
