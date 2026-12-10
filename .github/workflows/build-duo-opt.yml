@@ -77,6 +77,42 @@ jobs:
                   with z.open(src) as inp, open(dst, "wb") as out:
                       out.write(inp.read())
                   print(f"Staged {dst} ({dst.stat().st_size:,} bytes)")
+              warden_so = Path(os.environ["RUNNER_TEMP"]) / "official_libwarden.so"
+              with z.open("lib/arm64-v8a/libwarden.so") as inp, open(warden_so, "wb") as out:
+                  out.write(inp.read())
+
+          # Generate minimal ppc_tu6 headers needed by libwarden.so & gen_import_stubs.py
+          import re, subprocess
+          ppc_dir = Path("recomp/generated/ppc_tu6")
+          ppc_dir.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(stage / "assets/gamecode/toolchain.zip", "r") as tz:
+              ctx_src = tz.read("xenonrecomp/ppc_context.h").decode("utf-8")
+          (ppc_dir / "ppc_config.h").write_text(
+              "#pragma once\n"
+              "#define PPC_CONFIG_H_INCLUDED\n"
+              "#define PPC_IMAGE_BASE 0x82000000ULL\n"
+              "#define PPC_IMAGE_SIZE 0x01590000ULL\n"
+              "#define PPC_CODE_BASE 0x82090000ULL\n"
+              "#define PPC_CODE_SIZE 0x01180000ULL\n"
+              "#define PPC_CONFIG_NON_VOLATILE_AS_LOCAL\n",
+              encoding="utf-8",
+          )
+          (ppc_dir / "ppc_context.h").write_text(
+              '#include "ppc_config.h"\n' + ctx_src,
+              encoding="utf-8",
+          )
+          sym_out = subprocess.check_output(
+              ["readelf", "-Ws", "--wide", str(warden_so)], text=True
+          )
+          imports = sorted({
+              m.group(1)
+              for m in re.finditer(r"\b(__imp__([A-Za-z0-9_]+))\b", sym_out)
+              if not re.match(r"^(tu6_)?sub_[0-9A-Fa-f]{8}$", m.group(2))
+          })
+          print(f"Extracted {len(imports)} kernel imports from official libwarden.so")
+          shared_lines = ['#pragma once', '#include "ppc_config.h"', '#include "ppc_context.h"', '']
+          shared_lines += [f"PPC_EXTERN_FUNC({name});" for name in imports]
+          (ppc_dir / "ppc_recomp_shared.h").write_text("\n".join(shared_lines) + "\n", encoding="utf-8")
           PY
 
       - name: Generate release signing keystore
