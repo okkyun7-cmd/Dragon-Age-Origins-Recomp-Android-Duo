@@ -39,8 +39,8 @@ import java.util.Map;
 final class Deck {
 
     private static final String TAG = "Warden";
-    private static final long PULL_MS = 200;
-    private static final int FACE_POLL_EVERY = 10;
+    private static final long PULL_MS = 250;
+    private static final int FACE_POLL_EVERY = 8;
 
     private Presentation presentation;
     private HandlerThread pullThread;

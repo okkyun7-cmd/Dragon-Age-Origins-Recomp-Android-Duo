@@ -32,6 +32,7 @@
 #include "ppc_recomp_shared.h"
 #include "warden_game_library.h"
 #include "warden_affinity.h"
+#include "warden_adpf.h"
 #include "warden_guest_heap.h"
 #include "warden_guest_info.h"
 #include "warden_suspend.h"
@@ -389,6 +390,7 @@ void CallEntryPoint(uint32_t entry_point, xe::Memory& memory) {
   // The prime core, as the device profile asks: this is the thread that runs guest
   // code, and sched_setaffinity is accepted on this device (verified in 4.8).
   Affinity::Get().PinCurrentThreadToPrime();
+  adpf::RegisterCurrentThread();
 
   // The boot thread keeps the stack the XEX header asks for, at its fixed address;
   // every other thread gets one from the heap.

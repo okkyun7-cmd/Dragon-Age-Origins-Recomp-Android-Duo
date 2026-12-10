@@ -162,7 +162,7 @@ final class OptionsPanel {
     private static final int FIRST_OPTION = 10;
     /** What an option's asterisk means (the owner, 2026-11-02). */
     private static final String RESTART_NOTE =
-            "* Needs a restart of the game: changed while playing, it applies at the next start";
+            "* 표시 항목은 게임 재시작 후 적용됩니다";
 
     /** What a pre-launch file row asks for (Host.onPickFile). */
     static final int PICK_IMAGE = 0;
@@ -280,16 +280,16 @@ final class OptionsPanel {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.BOTTOM);
         title = text(22, GOLD);
-        title.setText("Options");
+        title.setText("옵션");
         title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         status = text(12, FAINT);
-        status.setText("The game is paused");
+        status.setText("일시 정지됨");
         header.addView(status);
         // Touch (the owner, 2026-11-01): back to the game without a controller.
         resume = text(15, GOLD);
-        resume.setText("Resume  ✕");
+        resume.setText("계속하기  ✕");
         resume.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         resume.setPadding(dp(18), dp(6), dp(4), dp(6));
         resume.setClickable(true);
@@ -375,16 +375,16 @@ final class OptionsPanel {
             }
         }
         launchRule = rule;
-        names[LAUNCH_ROW].setText("Launch Dragon Age");
-        names[RELEASES_ROW].setText("See releases on GitHub");
-        names[BUILD_ROW].setText("Build");
-        names[IMAGE_ROW].setText("Disc image (.iso)");
-        names[ULTIMATE_ROW].setText("Ultimate Edition disc 2 (.iso)");
+        names[LAUNCH_ROW].setText("드래곤 에이지 실행");
+        names[RELEASES_ROW].setText("GitHub 릴리즈 보기");
+        names[BUILD_ROW].setText("게임 코드 빌드");
+        names[IMAGE_ROW].setText("디스크 이미지 (.iso)");
+        names[ULTIMATE_ROW].setText("얼티밋 에디션 디스크 2 (.iso)");
         // PLAN 12.3 (the owner, 2026-11-02): disc 2 carries Title Update 6.
-        names[UPDATE_ROW].setText("Title update 7 (optional, recommended)");
+        names[UPDATE_ROW].setText("타이틀 업데이트 7 (선택, 권장)");
         names[LOSSLESS_ROW].setText("Lossless Scaling (Lossless.dll)");
-        names[RESTORE_ROW].setText("Saves - export, import, delete, restore");
-        names[MODS_ROW].setText("Mods");
+        names[RESTORE_ROW].setText("세이브 관리 (내보내기 · 가져오기 · 삭제 · 복원)");
+        names[MODS_ROW].setText("모드 관리");
         showLaunchRows(false);
 
         card.addView(rule(), ruleParams());
@@ -1027,13 +1027,13 @@ final class OptionsPanel {
             values[row].setText(row == selected && !setAside(i) && !option.action
                     ? "‹  " + label + "  ›" : label);
         }
-        names[quitRow].setText(preLaunch ? "Close" : "Quit the game");
+        names[quitRow].setText(preLaunch ? "앱 닫기" : "게임 종료");
         values[quitRow].setText("");
-        names[photoRow].setText("Photo mode");
+        names[photoRow].setText("포토 모드");
         values[photoRow].setText("");
-        names[exportRow].setText("Exit and export save/logs");
+        names[exportRow].setText("종료 및 세이브/로그 내보내기");
         values[exportRow].setText("");
-        names[aboutRow].setText("About and licences");
+        names[aboutRow].setText("정보 및 라이선스");
         values[aboutRow].setText("");
         values[LAUNCH_ROW].setText(launch.ready ? "" : launch.launchValue);
         values[BUILD_ROW].setText(launch.buildValue);
@@ -1068,15 +1068,15 @@ final class OptionsPanel {
         resume.setVisibility(preLaunch ? View.GONE : View.VISIBLE);
         if (preLaunch) {
             status.setText(launch.status);
-            hints.setText("LB RB tab    ↑↓ choose    ←→ change    " + confirmLabel
-                    + " select    Start launch"
-                    + "\nBy touch: tap a row to choose it, then the left or right of its value"
+            hints.setText("LB/RB 탭 이동    ↑↓ 선택    ←→ 변경    " + confirmLabel
+                    + " 확인    Start 실행"
+                    + "\n터치: 항목을 탭해 선택한 뒤 값의 왼쪽/오른쪽을 탭하여 변경"
                     + "\n" + RESTART_NOTE);
         } else {
-            status.setText("The game is paused");
-            hints.setText("LB RB tab    ↑↓ choose    ←→ change    " + confirmLabel
-                    + " change    " + backLabel + " close"
-                    + "\nBy touch: tap a row to choose it, then the left or right of its value"
+            status.setText("일시 정지됨");
+            hints.setText("LB/RB 탭 이동    ↑↓ 선택    ←→ 변경    " + confirmLabel
+                    + " 변경    " + backLabel + " 닫기"
+                    + "\n터치: 항목을 탭해 선택한 뒤 값의 왼쪽/오른쪽을 탭하여 변경"
                     + "\n" + RESTART_NOTE);
         }
 
@@ -1088,8 +1088,7 @@ final class OptionsPanel {
         } else if (selected == APP_UPDATE_ROW) {
             text = launch.appUpdateDetail;
         } else if (selected == RELEASES_ROW) {
-            text = "Every version of the app and what each one changed, on GitHub - opens in"
-                    + " your browser.";
+            text = "GitHub에서 앱 버전별 변경 이력을 브라우저로 확인합니다.";
         } else if (selected == IMAGE_ROW) {
             text = launch.imageDetail;
         } else if (selected == UPDATE_ROW) {
@@ -1099,33 +1098,23 @@ final class OptionsPanel {
         } else if (selected == ULTIMATE_ROW) {
             text = launch.ultimateDetail;
         } else if (selected == MODS_ROW) {
-            text = "PC mods: add one from a .zip, .7z, .rar, .dazip or a folder; convert PC"
-                    + " ones (add-ins too); on or off, which wins. From the next start.";
+            text = "PC 모드(.zip, .7z, .rar, .dazip, 폴더) 추가·변환·활성화 관리. 다음 실행부터 적용됩니다.";
         } else if (selected == RESTORE_ROW) {
-            text = "Your saves to a .zip in Downloads, or in from one (another device's, a"
-                    + " backup); characters and saves deleted, to a recycle bin; and the saves"
-                    + " the game wrote over, put back.";
+            text = "세이브를 Downloads에 .zip으로 내보내거나 가져오기, 삭제 및 이전 세이브 복원을 수행합니다.";
         } else if (selected == photoRow) {
-            text = "Pauses the world and frees the camera, the HUD hidden: the sticks move and"
-                    + " turn it, the triggers lower and raise it, the D-pad zooms and rolls, "
-                    + confirmLabel + " saves a photo to Downloads. L3 and R3 together also open it.";
+            text = "월드를 정지하고 HUD를 숨긴 자유 카메라 모드입니다(스틱: 이동/회전, 트리거: 상하, D-패드: 줌/롤, "
+                    + confirmLabel + ": 촬영, L3+R3로도 열기).";
         } else if (selected == aboutRow) {
-            text = "The app's version, the plain word that the game is yours and nothing of it"
-                    + " ships with the app, and the licences of the code built into it.";
+            text = "앱 버전 및 오픈소스 라이선스 정보를 확인합니다.";
         } else if (selected == exportRow) {
-            text = "Debugging Mode: makes a fresh save where the game allows one, ends the game"
-                    + " and puts one .zip in Downloads - this run's log and the last one's, the"
-                    + " save loaded and the fresh one, a screenshot, how earlier runs ended -"
-                    + " to send with a bug report.";
+            text = "디버깅 모드: 현재 세이브·로그·스크린샷을 Downloads 폴더에 .zip으로 저장하고 종료합니다.";
         } else if (selected == quitRow) {
             if (preLaunch) {
-                text = "Closes the app.";
+                text = "앱을 종료합니다.";
             } else {
                 text = quitArmed
-                        ? "Press " + confirmLabel + " or tap again to quit. Progress since the"
-                                + " last save is lost."
-                        : "Ends the game." + (restart ? " The options marked • take effect"
-                                + " when it starts again." : "");
+                        ? "종료하려면 " + confirmLabel + " 버튼을 누르거나 한 번 더 탭하세요. 저장하지 않은 진행 내용은 사라집니다."
+                        : "게임을 종료합니다." + (restart ? " • 표시된 설정은 다음 실행 시 적용됩니다." : "");
             }
         } else {
             int optionIndex = selected - FIRST_OPTION;
@@ -1138,34 +1127,30 @@ final class OptionsPanel {
                     text = VulkanDrivers.removeDetail(dir);
                 }
                 if (setAside(optionIndex)) {
-                    text = "In the launcher only. " + text;
+                    text = "런처에서만 변경 가능합니다. " + text;
                 } else if (pendsRestart(optionIndex, value)) {
-                    text = "From the app's next start (close it and open it again). " + text;
+                    text = "앱을 완전히 닫고 다시 열면 적용됩니다. " + text;
                 }
                 // What the last import, removal or start said, first: three lines are shown.
                 if (!VulkanDrivers.note.isEmpty()) {
                     text = VulkanDrivers.note + "\n" + text;
                 }
             } else if (setAside(optionIndex) && option.file.startsWith("cheat-")) {
-                text = "In the game only: the cheats run the developers' own scripts on the"
-                        + " game in play.";
+                text = "게임 플레이 중에만 사용할 수 있는 치트입니다.";
             } else if (cheatDone != null && Options.isCheatAction(option.file)) {
-                text = cheatDone + " - done as the game goes on (close this panel).";
+                text = cheatDone + " - 이 패널을 닫으면 바로 적용됩니다.";
             } else if (setAside(optionIndex) && option.file.equals("motion-blur")) {
-                text = "Needs FSR 3.1 on: the blur follows the camera's motion that FSR 3.1"
-                        + " is given.";
+                text = "FSR 3.1이 켜져 있을 때만 사용할 수 있습니다.";
             } else if (setAside(optionIndex) && option.file.equals("dof")) {
-                text = "Needs FSR 3.1 on: the blur is drawn on its upscaled scene.";
+                text = "FSR 3.1이 켜져 있을 때만 사용할 수 있습니다.";
             } else if (setAside(optionIndex) && option.file.equals("resolution")) {
-                text = "Set aside while FSR 3.1 is on: its profile picks the size the game"
-                        + " renders at. Turn FSR 3.1 off to choose it here.";
+                text = "FSR 3.1 사용 중에는 FSR 3.1 프로필이 해상도를 자동 결정합니다. 직접 설정하려면 FSR 3.1을 끄세요.";
             } else if (setAside(optionIndex)) {
-                text = "Set aside while FSR 3.1 is on: it upscales the game to the panel"
-                        + " itself. Screens without a 3D scene, the menus, keep this choice.";
+                text = "FSR 3.1 사용 중에는 FSR 3.1이 업스케일링을 담당합니다(메뉴 등 2D 화면에만 적용).";
             } else if (pendsRestart(optionIndex, value)) {
-                text += " From the next start.";
+                text += " (다음 실행부터 적용)";
             } else if (!option.live && !preLaunch) {
-                text += " Needs a restart of the game (*).";
+                text += " (재시작 필요 *)";
             }
         }
         detail.setText(text);

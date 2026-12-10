@@ -58,6 +58,7 @@
 #include <FidelityFX/host/ffx_frameinterpolation.h>
 #include <FidelityFX/host/ffx_opticalflow.h>
 
+#include "warden_adpf.h"
 #include "warden_deck.h"
 #include "warden_camera_fov.h"
 #include "warden_fsr3.h"
@@ -610,6 +611,7 @@ class WardenUpscaler::Impl {
                      uint32_t pixel_shader_texture_mask) const;
   void KeepHudless();
   void CaptureHudless();
+  void FlushBeforeHud();
   bool EnsureContext(uint32_t render_width, uint32_t render_height, uint32_t display_width,
                      uint32_t display_height);
   void DestroyContext();
@@ -729,6 +731,10 @@ class WardenUpscaler::Impl {
   // PLAN 9.14: FSR 3.1 off, the image before the UI captured for frame generation only -
   // no jitter, no upscaling (warden_hudless.h).
   bool capture_only_ = false;
+  // FSR 3.1 off & frame gen off: perform the same lightweight post-processing -> HUD
+  // render-pass flush/barrier that FSR 3.1 performs (fixes minimap scanline flicker on
+  // Adreno without allocating images or running compute passes).
+  bool hud_flush_only_ = false;
   // PLAN 9.14: FSR 3.1's frame generation (files/frame-generation "fsr3"): its optical
   // flow on the upscaled scene and its frame interpolation from the upscaler's own
   // dilated depth and motion (as the SDK's ffx_fsr3.cpp does, without its prepare), into
@@ -929,7 +935,12 @@ bool WardenUpscaler::Impl::Initialize() {
                                                           : "Performance");
   }
   if (!enabled_ && !capture_only_) {
-    XELOGI("FSR 3.1: off");
+    hud_flush_only_ = true;
+    uint32_t rw = 0, rh = 0;
+    warden::fsr3::RenderSize(rw, rh);
+    render_size_[0] = rw;
+    render_size_[1] = rh;
+    XELOGI("FSR 3.1: off (lightweight HUD render-pass flush active for {}x{})", rw, rh);
     return true;
   }
   uint32_t render_width = 0, render_height = 0;
@@ -1452,7 +1463,45 @@ void WardenUpscaler::Impl::OnDraw(const RegisterFile& regs, draw_util::ViewportI
                       uint32_t pixel_shader_texture_mask, uint64_t pixel_shader_hash,
                       uint64_t vertex_shader_hash, bool window_offset_in_edram) {
   hudless_pending_ = false;
-  if (!jitter_active_) {
+  if (!jitter_active_ && !hud_flush_only_) {
+    return;
+  }
+  if (hud_flush_only_) {
+    if (IsHudlessPass(regs, color_mask, pixel_shader_texture_mask)) {
+      const bool earlier_pass = last_pass_shader_ && pixel_shader_hash != last_pass_shader_ &&
+                                !last_pass_seen_;
+      if (!earlier_pass) {
+        last_pass_seen_ |= pixel_shader_hash == last_pass_shader_;
+        hudless_pending_ = true;
+        hudless_shader_ = pixel_shader_hash;
+        return;
+      }
+    }
+    if (hudless_target_) {
+      RenderTargetCache::RenderTarget* const* targets =
+          rtc_.last_update_accumulated_render_targets();
+      bool drawn = false;
+      for (uint32_t i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
+        drawn |= targets[i] != nullptr;
+      }
+      if (drawn) {
+        FlushBeforeHud();
+      }
+    }
+    const auto surface = regs.Get<reg::RB_SURFACE_INFO>();
+    const uint32_t scale_x = rtc_.draw_resolution_scale_x();
+    const bool single_sample_scene_draw =
+        !scene_texture_ && surface.msaa_samples == xenos::MsaaSamples::k1X &&
+        surface.surface_pitch * scale_x == render_size_[0];
+    if (depth_control.z_enable && single_sample_scene_draw) {
+      single_sample_scene_drawn_ = true;
+      auto* depth_target =
+          static_cast<VulkanRenderTarget*>(rtc_.last_update_accumulated_render_targets()[0]);
+      if (depth_target && depth_target->key().is_depth) {
+        scene_depth_target_ = depth_target;
+        scene_depth_pending_ = true;
+      }
+    }
     return;
   }
   ++draw_index_;
@@ -1785,7 +1834,58 @@ void WardenUpscaler::Impl::CaptureHudless() {
   captured_shader_ = hudless_target_shader_;
 }
 
+void WardenUpscaler::Impl::FlushBeforeHud() {
+  VulkanRenderTarget* target = hudless_target_;
+  hudless_target_ = nullptr;
+  if (!target) {
+    return;
+  }
+  const bool is_depth = target->key().is_depth;
+  rtc_.TransitionRenderTarget(*target, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                              VK_ACCESS_SHADER_READ_BIT,
+                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  cp_.SubmitBarriers(true);
+  cp_.EndRenderPass();
+  VkPipelineStageFlags draw_stage;
+  VkAccessFlags draw_access;
+  VkImageLayout draw_layout;
+  VulkanRenderTarget::GetDrawUsage(is_depth, &draw_stage, &draw_access, &draw_layout);
+  rtc_.TransitionRenderTarget(*target, draw_stage, draw_access, draw_layout);
+  cp_.SubmitBarriers(true);
+}
+
 void WardenUpscaler::Impl::OnResolve(const draw_util::ResolveInfo& resolve_info) {
+  if (hud_flush_only_) {
+    if (resolve_info.rb_copy_control.color_clear_enable ||
+        resolve_info.rb_copy_control.depth_clear_enable) {
+      FlushBeforeHud();
+    }
+    if (!resolve_info.copy_dest_extent_length || !render_size_[0]) {
+      return;
+    }
+    const RegisterFile& regs = rtc_.register_file();
+    if (regs.Get<reg::RB_SURFACE_INFO>().msaa_samples == xenos::MsaaSamples::k1X &&
+        single_sample_scene_drawn_ && !scene_texture_ && !resolve_info.IsCopyingDepth()) {
+      scene_texture_ = regs.values[XE_GPU_REG_RB_COPY_DEST_BASE];
+      if (scene_depth_pending_ && scene_depth_target_) {
+        scene_depth_pending_ = false;
+        VulkanRenderTarget* depth_rt = scene_depth_target_;
+        scene_depth_target_ = nullptr;
+        rtc_.TransitionRenderTarget(*depth_rt, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                    VK_ACCESS_SHADER_READ_BIT,
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        cp_.SubmitBarriers(true);
+        cp_.EndRenderPass();
+        VkPipelineStageFlags draw_stage;
+        VkAccessFlags draw_access;
+        VkImageLayout draw_layout;
+        VulkanRenderTarget::GetDrawUsage(true, &draw_stage, &draw_access, &draw_layout);
+        rtc_.TransitionRenderTarget(*depth_rt, draw_stage, draw_access, draw_layout);
+        cp_.SubmitBarriers(true);
+      }
+    }
+    return;
+  }
   if (Tracing()) {
     XELOGI("FSR 3.1 trace: resolve after draw {}: {} at EDRAM {} to {:08X}, clears colour "
            "{} depth {}{}",
@@ -2267,6 +2367,24 @@ void WardenUpscaler::Impl::ExecuteDispatch(void* data, VkCommandBuffer command_b
 
 void WardenUpscaler::Impl::OnSwap(VkImageView& view, uint32_t& width, uint32_t& height,
                       xenos::TextureFormat& format) {
+  if (hud_flush_only_) {
+    FlushBeforeHud();
+    render_size_[0] = width;
+    render_size_[1] = height;
+    scene_texture_ = 0;
+    single_sample_scene_drawn_ = false;
+    single_sample_scene_seen_ = false;
+    scene_depth_target_ = nullptr;
+    scene_depth_pending_ = false;
+    hudless_target_ = nullptr;
+    hudless_pending_ = false;
+    if (hudless_shader_) {
+      last_pass_shader_ = hudless_shader_;
+    }
+    hudless_shader_ = 0;
+    last_pass_seen_ = false;
+    return;
+  }
   const auto now = std::chrono::steady_clock::now();
   const float frame_ms =
       last_swap_.time_since_epoch().count()
@@ -3171,6 +3289,7 @@ WardenUpscaler::Impl* g_upscaler = nullptr;
 void WardenUpscaler::Initialize(vulkan::VulkanCommandProcessor& command_processor,
                                 vulkan::VulkanRenderTargetCache& render_target_cache) {
   Shutdown();
+  warden::adpf::RegisterCurrentThread();
   // PLAN 9.14: frame generation, with the upscaler's set-up and in the same swap.
   warden::FrameGenerationInitialize(command_processor);
   g_upscaler = new Impl(command_processor, render_target_cache);
@@ -3185,6 +3304,7 @@ void WardenUpscaler::Shutdown() {
   delete g_upscaler;
   g_upscaler = nullptr;
   warden::FrameGenerationShutdown();
+  warden::adpf::Shutdown();
 }
 
 void WardenUpscaler::OnDraw(const RegisterFile& regs, draw_util::ViewportInfo& viewport_info,

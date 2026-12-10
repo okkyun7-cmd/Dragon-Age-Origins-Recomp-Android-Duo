@@ -172,8 +172,7 @@ final class VulkanDrivers {
         return text.toString();
     }
 
-    static final String SYSTEM_DETAIL = "The handheld's own Vulkan driver, as Android loads it -"
-            + " the one the game is tested with.";
+    static final String SYSTEM_DETAIL = "기기 내장 기본 Vulkan 드라이버를 사용합니다.";
 
     /**
      * The Vulkan driver row's values from the packages there are (Options -> Experimental),
@@ -185,7 +184,7 @@ final class VulkanDrivers {
         String[] labels = new String[values.length];
         String[] details = new String[values.length];
         values[0] = SYSTEM;
-        labels[0] = "System";
+        labels[0] = "시스템 기본";
         details[0] = SYSTEM_DETAIL;
         for (int i = 0; i < packages.size(); i++) {
             values[i + 1] = packages.get(i).id;
@@ -460,16 +459,12 @@ final class VulkanDrivers {
     static String removeDetail(File dir) {
         String id = chosen(dir);
         if (id.equals(SYSTEM)) {
-            return "Removes the package chosen in the Vulkan driver row from the app's storage."
-                    + " The system's driver is chosen now: nothing to remove.";
+            return "현재 시스템 기본 드라이버가 선택되어 있어 제거할 패키지가 없습니다.";
         }
-        return "Removes " + nameOf(dir, id) + " from the app's storage, and chooses the"
-                + " system's driver.";
+        return nameOf(dir, id) + " 패키지를 앱 저장소에서 제거하고 시스템 기본 드라이버로 되돌립니다.";
     }
 
-    static final String IMPORT_DETAIL = "A Vulkan driver package for Adreno GPUs: a .zip with a"
-            + " meta.json, as Adrenotools takes (Mesa's Turnip, Qualcomm's from other devices)."
-            + " Copied into the app and chosen in the row above.";
+    static final String IMPORT_DETAIL = "Adreno GPU용 Adrenotools 드라이버 패키지(.zip, meta.json 포함 — Turnip 등)를 가져와 선택합니다.";
 
     private static String displayName(Context context, Uri uri) {
         try (Cursor cursor = context.getContentResolver().query(uri,

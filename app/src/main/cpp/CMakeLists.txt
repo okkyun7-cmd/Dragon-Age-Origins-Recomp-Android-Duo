@@ -573,6 +573,7 @@ add_library(warden SHARED
     warden_input.cc
     warden_xam_input.cc
     warden_affinity.cc
+    warden_adpf.cc
     warden_xdvdfs.cc
     warden_title.cc
     warden_memory.cc

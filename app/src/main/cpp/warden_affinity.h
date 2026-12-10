@@ -42,6 +42,9 @@ class Affinity {
   // better choice for anything that should keep running while the prime core is
   // thermally throttled.
   bool PinCurrentThreadToPerformance();
+  // Efficiency cluster only: keeps background workers (audio, logging) off the big/prime
+  // cores so Eclipse::Update and DragonAge::Render suffer less cache/scheduler contention.
+  bool PinCurrentThreadToEfficiency();
 
   // What the calling thread is allowed to run on, as reported back by the kernel
   // rather than as requested. Some vendors silently refuse sched_setaffinity.

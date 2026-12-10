@@ -54,7 +54,7 @@ namespace warden::deck {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-constexpr auto kPublishEvery = std::chrono::milliseconds(100);
+constexpr auto kPublishEvery = std::chrono::milliseconds(250);
 constexpr size_t kMaxPaths = 20000;
 constexpr int kTraceLines = 4000;
 

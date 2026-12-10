@@ -888,60 +888,45 @@ public final class GameActivity extends Activity {
             long done = progress.length > 2 ? progress[1] : 0;
             long total = progress.length > 2 ? progress[2] : 0;
             int percent = total > 0 ? (int) (done * 100 / total) : 0;
-            state.imageValue = extractState == 1 ? "Reading…" : "Extracting " + percent + "%";
+            state.imageValue = extractState == 1 ? "읽는 중…" : "추출 중 " + percent + "%";
             state.imageDetail = note + String.format(java.util.Locale.ROOT,
-                    "Extracting the disc image into the app's storage: %.1f of %.1f GB."
-                            + " The game can launch when it is done.",
+                    "디스크 이미지를 앱 저장소에 추출하는 중입니다: %.1f / %.1f GB.",
                     done / 1e9, total / 1e9);
         } else if (extracted) {
-            state.imageValue = "Extracted";
-            state.imageDetail = note + "The game's files are extracted from the disc image"
-                    + " into the app's storage. Choosing the image again checks them: files"
-                    + " already whole are kept.";
+            state.imageValue = "추출 완료";
+            state.imageDetail = note + "디스크 이미지 파일이 앱 저장소에 추출되어 있습니다. 다시 선택하면 무결성을 검사합니다.";
         } else if (extractState == 4) {
-            state.imageValue = "Not finished";
-            state.imageDetail = note + "The extraction stopped before the end. Choose the"
-                    + " disc image again to carry on where it stopped.";
+            state.imageValue = "미완료";
+            state.imageDetail = note + "추출이 중단되었습니다. 디스크 이미지를 다시 선택하면 이어서 진행합니다.";
         } else {
-            state.imageValue = "Choose…";
-            state.imageDetail = note + "Your Dragon Age: Origins disc image (.iso). Its files"
-                    + " are extracted once into the app's storage - about 6.4 GB, a few"
-                    + " minutes.";
+            state.imageValue = "선택…";
+            state.imageDetail = note + "Dragon Age: Origins 디스크 이미지(.iso)를 선택하세요(약 6.4 GB, 최초 1회 추출).";
         }
 
         // Lossless Scaling's frame generation reads the owner's Lossless.dll from the
         // files folder (warden_frame_generation.cc); the row puts it there.
         if (GameData.hasLossless(this)) {
-            state.losslessValue = "In place";
-            state.losslessDetail = note + "Lossless Scaling's frame generation (Frame"
-                    + " generation -> Lossless 2x) reads it. Choose another to replace it.";
+            state.losslessValue = "적용됨";
+            state.losslessDetail = note + "Lossless.dll이 적용되어 있습니다(그래픽 → 프레임 생성에서 Lossless 2x 사용 가능).";
         } else {
-            state.losslessValue = "Choose…";
-            state.losslessDetail = note + "Lossless.dll from your own copy of Lossless"
-                    + " Scaling (its install folder), for Frame generation -> Lossless 2x."
-                    + " It stays on this device.";
+            state.losslessValue = "선택…";
+            state.losslessDetail = note + "보유 중인 Lossless Scaling의 Lossless.dll을 선택하면 Lossless 2x 프레임 생성을 사용할 수 있습니다.";
         }
 
         // PLAN 12.3 (the owner, 2026-11-02): Title Update 7 optional, recommended - disc 2
         // carries Title Update 6, which the disc 2 row puts in place.
         if (titleUpdate == null) {
-            state.updateValue = "Choose…";
-            state.updateDetail = note + "Optional, recommended: Title Update 7 (the TU_..."
-                    + " file from your console's storage). Without it, the Ultimate Edition's"
-                    + " disc 2 gives the game Title Update 6 - one of the two is needed.";
+            state.updateValue = "선택…";
+            state.updateDetail = note + "선택 사항(권장): Title Update 7 (TU_... 파일). 없으면 디스크 2의 TU6을 사용합니다.";
         } else if (titleUpdate.number == 7) {
-            state.updateValue = "In place";
-            state.updateDetail = note + "Title Update 7 in the app's storage ("
-                    + titleUpdate.file + "): the game is made from it.";
+            state.updateValue = "적용됨";
+            state.updateDetail = note + "Title Update 7이 적용되어 있습니다 (" + titleUpdate.file + ").";
         } else if (titleUpdate.number == 6) {
-            state.updateValue = titleUpdate.fromDisc2(this) ? "disc 2's TU6 instead" : "TU6 instead";
-            state.updateDetail = note + "Title Update 6 is in place"
-                    + (titleUpdate.fromDisc2(this) ? ", from disc 2" : "") + ". Optional,"
-                    + " recommended: choose the Title Update 7 file (TU_...) to use it instead.";
+            state.updateValue = titleUpdate.fromDisc2(this) ? "디스크 2 TU6 사용" : "TU6 사용";
+            state.updateDetail = note + "Title Update 6이 적용되어 있습니다. Title Update 7 파일이 있으면 선택해 교체할 수 있습니다.";
         } else {
-            state.updateValue = "Not usable";
-            state.updateDetail = note + titleUpdate.file + " is a title update the game cannot"
-                    + " use (not Title Update 6 or 7). Choose Title Update 7, or disc 2 for 6.";
+            state.updateValue = "사용 불가";
+            state.updateDetail = note + titleUpdate.file + "은(는) 사용할 수 없는 업데이트 파일입니다(TU6 또는 TU7 필요).";
         }
 
         // PLAN 10.10: Awakening and the DLC, from the Ultimate Edition's disc 2.
@@ -950,20 +935,16 @@ public final class GameActivity extends Activity {
             long[] dlc = NativeBridge.dlcProgress();
             long done = dlc != null && dlc.length > 1 ? dlc[0] : 0;
             long total = dlc != null && dlc.length > 1 ? dlc[1] : 0;
-            state.ultimateValue = "Installing " + (total > 0 ? done * 100 / total : 0) + "%";
+            state.ultimateValue = "설치 중 " + (total > 0 ? done * 100 / total : 0) + "%";
             state.ultimateDetail = String.format(java.util.Locale.ROOT,
-                    "Installing Awakening and the DLC from disc 2: %.1f of %.1f GB.",
+                    "디스크 2에서 어웨이크닝 및 DLC 설치 중: %.1f / %.1f GB.",
                     done / 1e9, total / 1e9);
         } else if (packs > 0) {
-            state.ultimateValue = packs + " installed";
-            state.ultimateDetail = note + "Awakening and the DLC from the Ultimate Edition's"
-                    + " disc 2: New Game offers the campaigns, Downloadable Content lists them.";
+            state.ultimateValue = packs + "개 설치됨";
+            state.ultimateDetail = note + "얼티밋 에디션 디스크 2의 어웨이크닝 및 DLC가 설치되어 있습니다.";
         } else {
-            state.ultimateValue = "Choose…";
-            state.ultimateDetail = note + "The Ultimate Edition's disc 2 (Additional Content"
-                    + " Packs Install Disc, .iso): its Title Update 6, which the game needs"
-                    + " unless you choose Title Update 7, and Awakening, Leliana's Song, Witch"
-                    + " Hunt and every other DLC on it, installed in the app's storage (4.6 GB).";
+            state.ultimateValue = "선택…";
+            state.ultimateDetail = note + "얼티밋 에디션 디스크 2(.iso)를 선택하면 어웨이크닝 및 모든 DLC(4.6 GB)가 설치됩니다.";
         }
 
         boolean usableUpdate = titleUpdate != null && titleUpdate.number >= 6;
@@ -988,69 +969,50 @@ public final class GameActivity extends Activity {
         state.canBuild = extracted && usableUpdate && !filesBusy && !codeReady
                 && !codeRunning && !codeStarting;
         String fromUpdate = usableUpdate ? "Title Update " + titleUpdate.number
-                + (titleUpdate.number == 6 && titleUpdate.fromDisc2(this) ? " (from disc 2)" : "")
+                + (titleUpdate.number == 6 && titleUpdate.fromDisc2(this) ? " (디스크 2)" : "")
                 : "";
         if (codeRunning || codeStarting) {
             long done = making != null && codeRunning ? Long.parseLong(making[1]) : 0;
             long total = making != null && codeRunning ? Long.parseLong(making[2]) : 1;
-            state.buildValue = "building " + (total > 0 ? done * 100 / total : 0) + "%";
-            state.buildDetail = "Making the game's code from your disc and " + fromUpdate
-                    + ", for this device - once, about eight minutes on the Thor"
+            state.buildValue = "빌드 중 " + (total > 0 ? done * 100 / total : 0) + "%";
+            state.buildDetail = fromUpdate + " 기준으로 기기용 게임 코드를 빌드하는 중입니다(최초 1회 약 8분)"
                     + (making != null && codeRunning ? ": " + making[3].trim() : "")
-                    + ". You can put the app away meanwhile; keep the device charging.";
+                    + ".";
         } else if (codeReady) {
-            state.buildValue = "Done";
-            state.buildDetail = "The game's code is made, from " + fromUpdate + ". Choosing"
-                    + " another title update needs Build again.";
+            state.buildValue = "완료";
+            state.buildDetail = fromUpdate + " 기준 게임 코드 빌드가 완료되어 있습니다.";
         } else if (!extracted || !usableUpdate) {
-            state.buildValue = "not yet";
-            state.buildDetail = "Makes the game's code from your files, once. First "
-                    + (!extracted && !usableUpdate
-                            ? "the disc image and disc 2 (or Title Update 7)"
-                            : !extracted ? "the disc image" : "disc 2 (or Title Update 7)")
-                    + "; add Title Update 7 too if you have it, before building.";
+            state.buildValue = "대기";
+            state.buildDetail = "디스크 이미지와 타이틀 업데이트를 먼저 준비한 뒤 최초 1회 빌드하세요.";
         } else if (filesBusy) {
-            state.buildValue = "not yet";
-            state.buildDetail = "Once " + (extracting ? "the disc image is extracted"
-                    : "disc 2 is installed") + ". Add Title Update 7 too if you have it,"
-                    + " before building.";
+            state.buildValue = "대기";
+            state.buildDetail = (extracting ? "디스크 이미지 추출이 " : "디스크 2 설치가 ")
+                    + "완료된 뒤 빌드할 수 있습니다.";
         } else if (codeFailed) {
-            state.buildValue = "failed";
+            state.buildValue = "실패";
             state.buildDetail = (making != null ? making[3].trim()
-                    : "The game's code could not be made.") + " Choose Build to try again.";
+                    : "게임 코드 빌드에 실패했습니다.") + " 다시 빌드하려면 선택하세요.";
         } else {
-            state.buildValue = madeBefore ? "Build again" : "Start";
-            state.buildDetail = (madeBefore ? "The game's code was made for another title"
-                    + " update or app version. " : "")
-                    + "Makes the game's code from your disc and " + fromUpdate + ", for this"
-                    + " device - once, about eight minutes on the Thor"
-                    + (titleUpdate.number == 6 ? ". Have Title Update 7? Choose it first"
-                            + " (recommended): the code is made from the title update in place"
-                            : "")
-                    + ". Keep the device charging.";
+            state.buildValue = madeBefore ? "다시 빌드" : "시작";
+            state.buildDetail = (madeBefore ? "이전 버전용 게임 코드입니다. " : "")
+                    + fromUpdate + " 기준으로 기기용 게임 코드를 빌드합니다(최초 1회 약 8분, 충전 권장).";
         }
         state.ready = extracted && usableUpdate && codeReady;
         if (state.ready) {
-            state.launchDetail = "Starts Dragon Age: Origins with the settings on the other tabs.";
-            state.status = "Ready";
+            state.launchDetail = "설정한 옵션으로 드래곤 에이지: 오리진을 실행합니다.";
+            state.status = "준비 완료";
         } else if (codeRunning || codeStarting) {
-            state.launchDetail = "Once the game's code is made (Build, below).";
-            state.status = "Building the game's code";
+            state.launchDetail = "아래 '게임 코드 빌드'가 끝나면 실행할 수 있습니다.";
+            state.status = "게임 코드 빌드 중";
         } else if (extracting) {
-            state.launchDetail = "Once the disc image is extracted"
-                    + (!usableUpdate ? " and disc 2 (or Title Update 7) chosen" : "")
-                    + ", and the game's code built.";
+            state.launchDetail = "디스크 이미지 추출 및 빌드가 끝나면 실행할 수 있습니다.";
             state.status = state.imageValue;
         } else if (extracted && usableUpdate) {
-            state.launchDetail = "Once the game's code is made: choose Build, below, when"
-                    + " your files are in.";
-            state.status = codeFailed ? "Building failed" : "Ready to build";
+            state.launchDetail = "아래 '게임 코드 빌드'를 완료하면 실행할 수 있습니다.";
+            state.status = codeFailed ? "빌드 실패" : "빌드 준비 완료";
         } else {
-            state.launchDetail = "Choose " + (!extracted && !usableUpdate
-                    ? "the disc image and disc 2 (or Title Update 7)"
-                    : !extracted ? "the disc image" : "disc 2 (or Title Update 7)")
-                    + " first, then Build.";
-            state.status = "Setting up";
+            state.launchDetail = "디스크 이미지와 타이틀 업데이트를 먼저 선택한 뒤 빌드하세요.";
+            state.status = "초기 설정 필요";
         }
         String tests = testFiles();
         if (!tests.isEmpty()) {

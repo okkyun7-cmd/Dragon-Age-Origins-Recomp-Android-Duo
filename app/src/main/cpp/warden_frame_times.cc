@@ -18,7 +18,9 @@
 #include <mutex>
 #include <vector>
 
+#include "warden_adpf.h"
 #include "warden_deck.h"
+#include "warden_frame_rate.h"
 #include "xenia/base/logging.h"
 
 namespace warden {
@@ -158,6 +160,10 @@ void RecordGuestSwap() {
   // BUG-092: a title frame of more than 50 ms logged with its time, to be set beside what
   // the log says happened then (the first 200 a session).
   static int64_t last_swap = 0;
+  if (last_swap && now > last_swap) {
+    const double target_fps = std::max(30.0, TitleFrameRate());
+    adpf::ReportFrame(now - last_swap, int64_t(1e9 / target_fps));
+  }
   if (last_swap && now - last_swap > 50'000'000) {
     static int logged = 0;
     if (++logged <= 200) {

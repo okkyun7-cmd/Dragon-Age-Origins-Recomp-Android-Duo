@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "ppc_recomp_shared.h"
+#include "warden_affinity.h"
 #include "warden_audio_mix.h"
 #include "warden_guest.h"
 #include "warden_guest_heap.h"
@@ -570,6 +571,7 @@ void RunCallbacks(uint8_t* base, PPCContext* ctx) {
 }
 
 void WorkerMain() {
+  warden::Affinity::Get().PinCurrentThreadToEfficiency();
   if (!warden::AttachGuestThreadForHost("XAudio worker")) {
     XELOGE("XAudio: the render worker could not attach to the guest; no audio clock");
     return;

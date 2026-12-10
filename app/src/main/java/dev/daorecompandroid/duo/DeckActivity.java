@@ -35,8 +35,8 @@ import java.util.Map;
 public final class DeckActivity extends Activity {
 
     private static final String TAG = "WardenDeck";
-    private static final long PULL_MS = 200;
-    private static final int FACE_POLL_EVERY = 10;
+    private static final long PULL_MS = 250;
+    private static final int FACE_POLL_EVERY = 8;
 
     private volatile DeckView deck;
     private volatile boolean forceUpdate = true;

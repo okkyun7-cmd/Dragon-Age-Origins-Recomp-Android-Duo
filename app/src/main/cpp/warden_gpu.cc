@@ -756,6 +756,30 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
     }
     fclose(file);
   }
+  if (FILE* file = fopen((capture_dir + "/no-sample-mask").c_str(), "r")) {
+    char word[16] = {};
+    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
+      setenv("DAO_HACK_NO_SAMPLE_MASK", "1", 0);
+      XELOGI("GPU: gl_SampleMask disabled for Adreno Early-Z (files/no-sample-mask)");
+    }
+    fclose(file);
+  }
+  if (FILE* file = fopen((capture_dir + "/implicit-lod").c_str(), "r")) {
+    char word[16] = {};
+    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
+      setenv("DAO_HACK_IMPLICIT_LOD", "1", 0);
+      XELOGI("GPU: 2D implicit LOD sampling on (files/implicit-lod)");
+    }
+    fclose(file);
+  }
+  if (FILE* file = fopen((capture_dir + "/no-nmin").c_str(), "r")) {
+    char word[16] = {};
+    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
+      setenv("DAO_HACK_NO_NMIN", "1", 0);
+      XELOGI("GPU: native FMin/FMax/FClamp on (files/no-nmin)");
+    }
+    fclose(file);
+  }
   // PLAN 10.9: Options -> Shader math (files/shader-math), Exact unless chosen (the owner,
   // 2026-10-31). Fast: IEEE multiplication instead of the Xenos rule that zero times
   // anything is +0 (the translator's DAO_HACK_NO_MUL_ZERO) - not exact, 0 * inf becomes

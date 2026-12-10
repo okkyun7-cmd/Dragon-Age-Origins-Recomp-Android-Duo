@@ -153,6 +153,24 @@ bool Affinity::PinCurrentThreadToPerformance() {
   return PinTo(Cluster::kPerformance);
 }
 
+bool Affinity::PinCurrentThreadToEfficiency() {
+  Detect();
+  if (efficiency_.empty()) {
+    return false;
+  }
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  for (int core : efficiency_) {
+    CPU_SET(core, &set);
+  }
+  if (sched_setaffinity(0, sizeof(set), &set) != 0) {
+    last_error_ = std::string("sched_setaffinity: ") + std::strerror(errno);
+    XELOGW("could not pin thread to efficiency: {}", last_error_);
+    return false;
+  }
+  return true;
+}
+
 std::string Affinity::DescribeCurrentThread() const {
   cpu_set_t set;
   CPU_ZERO(&set);

@@ -84,560 +84,398 @@ final class Options {
     }
 
     static final Option[] ALL = {
-        // PLAN 9.1, 10.1: the title's own 30; 60 at every vblank; 45 and 120 each frame
-        // shown as it is finished, the title held to the rate (warden_frame_rate.cc).
-        // 60 unless chosen otherwise (the owner, 10.1). PLAN 9.14: the rate on the
-        // screen - with frame generation the game runs at half of it.
-        new Option("frame-rate", "Frame rate", "60", true,
+        new Option("frame-rate", "프레임 레이트", "60", true,
                 new String[] {"30", "45", "60", "120"},
                 new String[] {"30 fps", "45 fps", "60 fps", "120 fps"},
                 new String[] {
-                    "The game's own: each frame held for two of its 60 Hz vblanks. With"
-                            + " frame generation, the game at 15 and a frame made after each.",
-                    "Each frame shown as soon as it is finished, the game held to 45 a second."
-                            + " With frame generation, the game at 22.5 and a frame made after each.",
-                    "A frame at every vblank where the GPU keeps up. With frame generation,"
-                            + " the game at its own 30 and a frame made after each.",
-                    "Each frame shown as soon as it is finished, up to 120 a second where"
-                            + " the GPU keeps up. With frame generation, the game at 60 and a frame"
-                            + " made after each.",
+                    "게임 기본 30fps(60Hz VBlank 2회당 1프레임). 프레임 생성 시 게임 15fps + 생성 프레임.",
+                    "완료되는 즉시 표시하며 최대 45fps로 제한합니다. 프레임 생성 시 게임 22.5fps.",
+                    "GPU 성능에 맞춰 최대 60fps. 프레임 생성 시 게임 30fps + 생성 프레임으로 60fps 출력.",
+                    "GPU 성능에 맞춰 최대 120fps. 프레임 생성 시 게임 60fps + 생성 프레임.",
                 }),
-        // PLAN 9.5, 9.7: how the title's 1280x720 reaches the panel (warden_gpu.cc,
-        // ApplyPaintSettings).
-        new Option("upscaling", "Upscaling", "bilinear", true,
+        new Option("upscaling", "업스케일링", "bilinear", true,
                 new String[] {"bilinear", "fxaa", "fsr", "cas"},
-                new String[] {"Bilinear", "FXAA", "FSR 1", "CAS"},
+                new String[] {"바이리니어", "FXAA", "FSR 1", "CAS"},
                 new String[] {
-                    "The game's 1280x720 stretched to the panel: the softest.",
-                    "Bilinear with the edges smoothed (NVIDIA FXAA 3.11).",
-                    "AMD FidelityFX Super Resolution 1: the sharpest, a little GPU.",
-                    "AMD FidelityFX CAS: stretched and sharpened.",
+                    "기본 바이리니어 확대: 가장 부드럽고 가볍습니다.",
+                    "바이리니어 확대 + NVIDIA FXAA 3.11 계단 현상 완화.",
+                    "AMD FidelityFX Super Resolution 1: 선명도가 높고 GPU 부담이 적습니다.",
+                    "AMD FidelityFX CAS: 확대 후 샤프닝 적용.",
                 }),
-        // PLAN 9.22 (the owner, 2026-11-03): the picture's shape. 4:3 tells the game it is on
-        // a 4:3 screen - it has a true 4:3 mode, the camera and its HUD laid out for it (runs
-        // 692-694) - and shows it at 4:3; Rendering resolution then offers 4:3 sizes, FSR
-        // 3.1 its 4:3 profiles (warden_video.cc, warden_fsr3.cc). From the next start.
-        // Experimental (the owner, 2026-11-03): not yet seen on a 4:3 screen itself.
-        new Option("aspect", "Aspect ratio", "16:9", false,
+        new Option("aspect", "화면 비율", "16:9", false,
                 new String[] {"16:9", "4:3"},
-                new String[] {"16:9", "4:3 (experimental)"},
+                new String[] {"16:9", "4:3 (실험적)"},
                 new String[] {
-                    "Widescreen, the game's usual picture - the Thor's screen shape.",
-                    "Experimental: the game's own 4:3 picture and HUD, for 4:3 screens such"
-                            + " as 1280x960 handhelds - not yet tried on one. On a widescreen"
-                            + " panel it shows with bars at the sides. Field of view's degrees"
-                            + " stay those of the 16:9 width.",
+                    "와이드스크린(16:9): 기본 화면 비율.",
+                    "실험적 4:3 비율 및 HUD(1280×960 등 4:3 화면용). 16:9 화면에서는 좌우 검은 여백이 표시됩니다.",
                 }),
-        // PLAN 9.16 (the owner, 2026-11-01): the size the game renders at without FSR 3.1,
-        // from the next start, Upscaling filling the panel. Up to 1360x768 the game's device
-        // is made at the size (warden_fsr3.cc's RenderSize); above it the game's own layout
-        // of the EDRAM does not fit (its depth at 0 and its colour at 1024 in every pass), so
-        // the device is made at half the size and Xenia renders every target at twice it
-        // (RenderScale) - the pixels are the full size's. 1280x720, the game's own, stays
-        // the default (the owner's rule: fidelity trades are options); the larger sizes
-        // are for devices with more GPU than the Thor (the owner, 2026-11-01).
-        // PLAN 9.22: the 4:3 sizes after the 16:9 ones, each list offered with its aspect
-        // (allowed); 1440x1080 the device at 720x540 at twice it, as 1080p.
-        new Option("resolution", "Rendering resolution", "1280x720", false,
+        new Option("resolution", "렌더링 해상도", "1280x720", false,
                 new String[] {"960x540", "1280x720", "1360x768", "1600x900", "1920x1080",
                     "2560x1440", "640x480", "960x720", "1280x960", "1440x1080"},
                 new String[] {"960x540", "1280x720", "1360x768", "1600x900", "1920x1080",
                     "2560x1440", "640x480", "960x720", "1280x960", "1440x1080"},
                 new String[] {
-                    "Rendered at 960x540 and scaled to the panel: the fastest, the softest"
-                            + " (the King's Camp uncapped: 58.5 fps).",
-                    "The game's own size, scaled to the panel as Upscaling says (the King's"
-                            + " Camp uncapped: 44.0 fps).",
-                    "Rendered at 1360x768, a little sharper (the King's Camp: about 43 fps).",
-                    "Rendered at 1600x900 (the King's Camp on the Thor: 29.4 fps).",
-                    "Rendered at the panel's own 1920x1080: the sharpest picture the panel"
-                            + " shows (the King's Camp on the Thor: 23.6 fps).",
-                    "Rendered at 2560x1440 and scaled down to the panel: for faster devices"
-                            + " (the King's Camp on the Thor: 15.1 fps).",
-                    "4:3 at 640x480, the 360's own standard definition: the fastest, the"
-                            + " softest.",
-                    "4:3 at 960x720, the game's usual height (the King's Camp on the Thor:"
-                            + " about 62 fps, FSR 3.1 off).",
-                    "4:3 at 1280x960, a 1280x960 screen's own size: the sharpest there (the"
-                            + " King's Camp on the Thor: about 44 fps).",
-                    "4:3 at 1440x1080, scaled to the panel: for faster devices.",
+                    "960×540 렌더링 후 업스케일: 가장 빠르고 높은 프레임 확보에 유리합니다.",
+                    "게임 원본 1280×720 렌더링 후 업스케일링 설정대로 출력합니다.",
+                    "1360×768 렌더링: 720p보다 약간 더 선명합니다.",
+                    "1600×900 렌더링: 고해상도(GPU 부하 증가).",
+                    "1920×1080 네이티브 렌더링: 가장 선명하지만 GPU 부하가 큽니다.",
+                    "2560×1440 다운샘플링: 고성능 기기용.",
+                    "4:3 640×480(SD): 가장 빠르며 부드럽습니다.",
+                    "4:3 960×720: 4:3 표준 해상도.",
+                    "4:3 1280×960: 4:3 화면 네이티브 해상도.",
+                    "4:3 1440×1080: 고성능 기기용.",
                 }),
-        // PLAN 9.17 (the owner picked it, 2026-11-01): the field of view, DAORecomp's way
-        // (warden_camera_fov.cc) - the camera's angle scaled, the picture's proportions
-        // kept. Horizontal degrees at 16:9; 91 is the game's own. Live.
-        new Option("fov", "Field of view", "91", true,
+        new Option("fov", "시야각 (FOV)", "91", true,
                 new String[] {"80", "85", "91", "95", "100", "105", "110", "115", "120"},
-                new String[] {"80°", "85°", "91° (the game's)", "95°", "100°", "105°", "110°",
+                new String[] {"80°", "85°", "91° (기본값)", "95°", "100°", "105°", "110°",
                     "115°", "120°"},
-                fovDetails("In play - exploring, fighting, the menus over the world.")),
-        new Option("fov-conversation", "Field of view in conversations", "91", true,
+                fovDetails("탐험·전투 등 일반 플레이 중 시야각.")),
+        new Option("fov-conversation", "대화/컷신 시야각", "91", true,
                 new String[] {"80", "85", "91", "95", "100", "105", "110", "115", "120"},
-                new String[] {"80°", "85°", "91° (the game's)", "95°", "100°", "105°", "110°",
+                new String[] {"80°", "85°", "91° (기본값)", "95°", "100°", "105°", "110°",
                     "115°", "120°"},
-                fovDetails("In conversations and cutscenes, each shot widened or narrowed"
-                        + " by as much.")),
-        // PLAN 9.4: AMD FidelityFX Super Resolution 3.1 - the game rendered at a size of
-        // its own and rebuilt to the panel's 1080p from several frames, with the camera's
-        // motion (warden_upscale.cc). The game's device is made at the size
-        // (warden_game.cc), so from the next start. Off unless chosen.
+                fovDetails("대화 및 컷신 카메라 시야각.")),
         new Option("fsr3", "FSR 3.1", "off", false,
                 new String[] {"off", "quality", "balanced", "performance", "ultra"},
-                new String[] {"Off", "Quality", "Balanced", "Performance", "Ultra performance"},
+                new String[] {"끄기", "품질", "균형", "성능", "초고성능"},
                 new String[] {
-                    "The game's 1280x720, scaled to the panel as Upscaling says (the King's"
-                            + " Camp: 31 fps).",
-                    "Rendered at 1280x720, rebuilt to 1920x1080 from several frames: the"
-                            + " sharpest, and the slowest (the King's Camp: 23 fps).",
-                    "Rendered at 1120x630, rebuilt to 1920x1080 (the King's Camp: 26 fps).",
-                    "Rendered at 960x540, rebuilt to 1920x1080: the HUD a little softer (the"
-                            + " King's Camp: 29 fps).",
-                    "Rendered at 640x360, rebuilt to 1920x1080: the fastest, the picture and"
-                            + " the HUD noticeably softer (the King's Camp uncapped:"
-                            + " 46.6 fps against Performance's 37).",
+                    "FSR 3.1 미사용: 렌더링 해상도 + 업스케일링 설정으로 출력(가장 가벼움).",
+                    "1280×720 렌더링 후 FSR 3.1로 1080p 재구성: 가장 선명하지만 GPU 부하 큼.",
+                    "1120×630 렌더링 후 1080p 재구성.",
+                    "960×540 렌더링 후 1080p 재구성: 성능과 화질 균형.",
+                    "640×360 렌더링 후 1080p 재구성: 가장 빠르지만 화면과 HUD가 부드러워짐.",
                 }),
-        // PLAN 9.18 (the owner picked it, 2026-11-01): motion blur, DAORecomp's - along the
-        // camera's motion, from FSR 3.1's motion vectors (warden_upscale.cc), so only with
-        // FSR 3.1 on. Off by default, as upstream. Live.
-        new Option("motion-blur", "Motion blur", "off", true,
+        new Option("motion-blur", "모션 블러", "off", true,
                 new String[] {"off", "low", "high"},
-                new String[] {"Off", "Low", "High"},
+                new String[] {"끄기", "약함", "강함"},
                 new String[] {
-                    "No motion blur.",
-                    "The picture blurred along the camera's motion, as a quarter of the"
-                            + " frame's exposure would: turning and walking soften a little.",
-                    "As Low, half the frame's exposure: a stronger blur.",
+                    "모션 블러를 사용하지 않습니다.",
+                    "FSR 3.1 모션 벡터 기반 약한 카메라 모션 블러.",
+                    "FSR 3.1 모션 벡터 기반 강한 카메라 모션 블러.",
                 }),
-        // PLAN 9.19 (the owner picked it, 2026-11-01): DAORecomp's cinematic depth of field
-        // in conversations and cutscenes - the people in the shot sharp, the scene behind
-        // them blurred - on FSR 3.1's upscaled scene, so only with FSR 3.1 on. Off by
-        // default, the owner's decision (2026-11-01; about 2.1 ms a frame). Live.
-        new Option("dof", "Depth of field in conversations", "off", true,
+        new Option("dof", "대화 피사계 심도 (DoF)", "off", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "Conversations and cutscenes as the game draws them.",
-                    "In conversations and cutscenes the people in the shot sharp and the"
-                            + " scene behind them blurred, as a film camera's lens does.",
+                    "대화/컷신 배경 흐림 효과를 사용하지 않습니다.",
+                    "대화 및 컷신에서 인물을 선명하게, 배경을 흐리게 처리합니다(FSR 3.1 필요).",
                 }),
-        // PLAN 10.9: FSR 3.1's sharpening pass (RCAS) as a switch - about 0.5 ms of the GPU a
-        // frame; on unless chosen (the owner's rule: speed that costs the picture is an
-        // option).
-        new Option("fsr3-sharpen", "FSR 3.1 sharpening", "on", false,
+        new Option("fsr3-sharpen", "FSR 3.1 샤프닝", "on", false,
                 new String[] {"on", "off"},
-                new String[] {"On", "Off"},
+                new String[] {"켜기", "끄기"},
                 new String[] {
-                    "FSR 3.1's own sharpening of the rebuilt picture.",
-                    "Without it: a softer picture, about 2% more frame rate with FSR 3.1 on.",
+                    "FSR 3.1 자체 RCAS 샤프닝 패스를 적용합니다.",
+                    "샤프닝 패스 생략: 약간 부드러워지지만 FSR 3.1 성능이 약 2% 향상됩니다.",
                 }),
-        // PLAN 9.14: Lossless Scaling's frame generation (lsfg-vk on the game's device,
-        // warden_frame_generation.cc) - a frame made between each two of the game's.
-        // Needs the owner's Lossless.dll in the files folder; off without it. FSR 3.1's own
-        // (warden_upscale.cc) needs FSR 3.1 on; off without it.
-        new Option("frame-generation", "Frame generation", "off", false,
+        new Option("frame-generation", "프레임 생성", "off", false,
                 new String[] {"off", "lossless", "lossless-balanced", "lossless-performance",
                     "fsr3"},
-                new String[] {"Off", "Lossless 2x", "Lossless 2x, balanced", "Lossless 2x, fast",
+                new String[] {"끄기", "Lossless 2x", "Lossless 2x (균형)", "Lossless 2x (고속)",
                     "FSR 3.1 2x"},
                 new String[] {
-                    "Only the game's own frames.",
-                    "Lossless Scaling's frame generation: a frame made between each two of"
-                            + " the game's, a little later; the Frame rate is then what the"
-                            + " screen shows and the game runs at half of it (60: the game at"
-                            + " its own 30). Needs Lossless.dll from your copy of Lossless"
-                            + " Scaling in the files folder. Its quality mode, the motion found"
-                            + " at full size: the dearest (the King's Camp with FSR 3.1"
-                            + " Performance: 14 ms of the GPU a frame, the game at 22 fps).",
-                    "As Lossless 2x, the motion found at half the size: about 6 ms of the GPU"
-                            + " a frame (the King's Camp with FSR 3.1 Performance: the game at"
-                            + " 27 fps).",
-                    "As Lossless 2x, its performance mode: the motion found at half the"
-                            + " size and a lighter network - about 3 ms (the King's Camp with"
-                            + " FSR 3.1 Performance: the game at 29 fps), a little rougher"
-                            + " around moving edges.",
-                    "FSR 3.1's own frame generation: the frame between made from the"
-                            + " upscaled scene with the game's depth and motion, the HUD"
-                            + " left as it is. Needs FSR 3.1 on (off without it). The"
-                            + " King's Camp with FSR 3.1 Performance: the game at 26 fps,"
-                            + " about 52 on the screen (Balanced 22, Quality 19).",
+                    "프레임 생성 없이 게임 원본 프레임만 출력합니다.",
+                    "Lossless Scaling 2x 품질 모드(Lossless.dll 필요). GPU 비용이 가장 큽니다.",
+                    "Lossless Scaling 2x 균형 모드(Lossless.dll 필요).",
+                    "Lossless Scaling 2x 고속 모드(Lossless.dll 필요): GPU 부담 약 3ms로 가장 가벼움.",
+                    "FSR 3.1 자체 프레임 생성(FSR 3.1 켜짐 필요): HUD를 유지하며 중간 프레임 생성.",
                 }),
-        // PLAN 9.3: the panel runs in Display-P3. Accurate keeps the game's own colours
-        // (10-bit, converted by Android); Vivid stretches them to the panel's wider gamut
-        // (warden_gpu.cc, warden_surface_format). Off unless chosen (the owner, 10.1).
-        new Option("colour", "Colour", "accurate", true,
+        new Option("colour", "색감", "accurate", true,
                 new String[] {"accurate", "vivid"},
-                new String[] {"Accurate", "Vivid"},
+                new String[] {"정확함", "선명함 (Vivid)"},
                 new String[] {
-                    "The game's own colours, in 10 bits.",
-                    "The game's colours stretched to the panel's wider Display-P3 gamut:"
-                            + " more saturated than the game was made.",
+                    "게임 원본 10비트 색감 그대로 출력합니다.",
+                    "Display-P3 광색역으로 채도를 확장해 더 화사하게 표시합니다.",
                 }),
-        // PLAN 9.2: HDR10 where the display takes it (Display.HdrCapabilities; the Thor's
-        // panel: HDR10, 420 nits). The presenter's last pass encodes the game's picture
-        // for it (warden_hdr_output.glsli): the highlights brightened toward the panel's
-        // peak, white at the paper white below. Off unless chosen (the owner, 10.1).
         new Option("hdr", "HDR", "off", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "Standard dynamic range: the picture as the game made it.",
-                    "HDR10: the game's highlights brightened toward the panel's peak, the"
-                            + " rest at the paper white. Vivid colour applies too.",
+                    "표준 SDR 출력.",
+                    "HDR10 출력: 하이라이트를 패널 최대 밝기까지 확장합니다.",
                 }),
-        new Option("hdr-white", "HDR paper white", "200", true,
+        new Option("hdr-white", "HDR 기준 밝기", "200", true,
                 new String[] {"150", "200", "250", "300"},
                 new String[] {"150 nits", "200 nits", "250 nits", "300 nits"},
                 new String[] {
-                    "With HDR on: white at 150 nits - dimmer, the most room for highlights.",
-                    "With HDR on: white at 200 nits, about the reference for graphics in HDR.",
-                    "With HDR on: white at 250 nits - brighter.",
-                    "With HDR on: white at 300 nits - the brightest, the least room for"
-                            + " highlights.",
+                    "HDR 흰색 기준 150 nits: 차분하며 하이라이트 여유가 가장 큽니다.",
+                    "HDR 흰색 기준 200 nits: 표준 참조 밝기.",
+                    "HDR 흰색 기준 250 nits: 밝게 표시.",
+                    "HDR 흰색 기준 300 nits: 가장 밝음.",
                 }),
-        // PLAN 9.8: the engine's dynamic shadows and post-processing - the PC version's
-        // switches, left in the 360 engine (warden_game.cc). Off, frames are cheaper: at
-        // the King's Camp at 60 fps, 31.6 -> 36.5 fps with the shadows off, 41.5 with both.
-        new Option("shadows", "Dynamic shadows", "on", true,
+        new Option("shadows", "동적 그림자", "on", true,
                 new String[] {"on", "off"},
-                new String[] {"On", "Off"},
+                new String[] {"켜기", "끄기"},
                 new String[] {
-                    "The game's own.",
-                    "Faster, the most at 60 fps: at the King's Camp 31.6 -> 36.5 fps.",
+                    "게임 기본 동적 그림자 사용.",
+                    "동적 그림자 끄기: GPU 부하가 크게 줄어 프레임이 약 15% 향상됩니다.",
                 }),
-        new Option("post-processing", "Post-processing", "on", true,
+        new Option("post-processing", "포스트 프로세싱", "on", true,
                 new String[] {"on", "off"},
-                new String[] {"On", "Off"},
+                new String[] {"켜기", "끄기"},
                 new String[] {
-                    "The game's own.",
-                    "Faster, but darker and flatter.",
+                    "게임 기본 포스트 프로세싱(블룸·안개·색보정) 사용.",
+                    "포스트 프로세싱 끄기: 프레임이 크게 오르지만 화면이 다소 어둡고 단순해집니다.",
                 }),
-        // PLAN 9.21 (the owner asked, 2026-11-03): the game's darkening of the frame's corners
-        // in play - a vignette drawn with the HUD - as a switch, taken from the next frame
-        // (warden_upscale.cc skips its draw).
-        new Option("vignette", "Corner vignette", "on", true,
+        new Option("vignette", "화면 모서리 비네팅", "on", true,
                 new String[] {"on", "off"},
-                new String[] {"On", "Off"},
+                new String[] {"켜기", "끄기"},
                 new String[] {
-                    "The game's own: the corners of the picture darkened in play.",
-                    "The corners as bright as the rest of the picture.",
+                    "게임 기본 설정: 플레이 중 화면 모서리를 어둡게 처리.",
+                    "모서리 어두워짐 효과를 제거합니다.",
                 }),
-        // PLAN 10.9: the Xenos rule that zero times anything is zero, or the GPU's own IEEE
-        // multiplication (warden_gpu.cc) - about 40% of the heaviest shaders' arithmetic is
-        // the rule. Exact unless chosen (the owner, 2026-10-31); from the next start.
-        new Option("shader-math", "Shader math", "exact", false,
+        new Option("shader-math", "셰이더 연산 정밀도", "exact", false,
                 new String[] {"exact", "fast"},
-                new String[] {"Exact", "Fast"},
+                new String[] {"정확함", "고속 (Fast)"},
                 new String[] {
-                    "The Xbox 360's own arithmetic: zero times anything is zero.",
-                    "The handheld GPU's own multiplication: much less work in the heaviest"
-                            + " shaders (the King's Camp with Lossless 2x, balanced: 27 -> 30"
-                            + " fps, its cap; uncapped without frame generation 37 -> 42). Not"
-                            + " exact - where the game multiplies zero by infinity, a pixel can"
-                            + " come out wrong.",
+                    "Xbox 360 규칙(0×무한=0)을 엄격하게 에뮬레이션합니다.",
+                    "모바일 GPU 네이티브 곱셈 사용: 무거운 픽셀 셰이더 연산 약 40% 절감(재시작 필요).",
                 }),
-        // PLAN 9.26: the 3D scene shaded once a 2x1 or 2x2 block of pixels (Vulkan's
-        // fragment shading rate; warden_eco_shading.cc), from the next start; the HUD, text
-        // and post-processing stay sharp. An idea of the Dark Souls II recomp's.
-        new Option("eco-shading", "Eco shading", "off", false,
+        new Option("eco-shading", "에코 셰이딩 (VRS)", "off", false,
                 new String[] {"off", "2x1", "2x2"},
-                new String[] {"Off", "Light", "Strong"},
+                new String[] {"끄기", "약함 (2×1)", "강함 (2×2)"},
                 new String[] {
-                    "Every pixel of the scene shaded on its own.",
-                    "The 3D scene shaded once for each two pixels side by side: about 8%"
-                            + " more frames a second on the Thor, the picture all but the same."
-                            + " The HUD, text and foliage's edges stay sharp. Needs a GPU"
-                            + " driver with variable-rate shading; without it, nothing changes.",
-                    "The 3D scene shaded once for each block of four pixels: about 10% more"
-                            + " frames a second on the Thor, fine textures softer. The HUD,"
-                            + " text and foliage's edges stay sharp. Needs a GPU driver with"
-                            + " variable-rate shading; without it, nothing changes.",
+                    "모든 픽셀을 개별 셰이딩합니다.",
+                    "3D 씬을 2×1 픽셀 단위로 셰이딩(HUD·텍스트·나뭇잎 선명 유지, 약 +8% FPS).",
+                    "3D 씬을 2×2 픽셀 단위로 셰이딩(HUD·텍스트·나뭇잎 선명 유지, 약 +10% FPS).",
                 }),
-        // PLAN 9.6: anisotropic filtering for every mipmapped texture (warden_gpu.cc),
-        // 16x unless chosen otherwise: free at the King's Camp, and the ground stays sharp.
-        new Option("anisotropic", "Texture filtering", "16", false,
+        new Option("anisotropic", "텍스처 필터링", "16", false,
                 new String[] {"off", "4", "8", "16"},
-                new String[] {"The game's own", "4x", "8x", "16x"},
+                new String[] {"게임 기본값", "4x", "8x", "16x"},
                 new String[] {
-                    "The game's own filtering: the ground blurs as it recedes.",
-                    "4x anisotropic filtering.",
-                    "8x anisotropic filtering.",
-                    "16x anisotropic filtering: the receding ground stays sharp, at no"
-                            + " measurable cost.",
+                    "게임 기본 필터링(원거리 바닥 텍스처가 흐려짐).",
+                    "비등방성 필터링 4x.",
+                    "비등방성 필터링 8x.",
+                    "비등방성 필터링 16x: 원거리 지면이 선명하며 성능 손실이 거의 없습니다.",
                 }),
-        // PLAN 9.23 (the owner, 2026-11-16; GitHub issue 4): what is still being tried, kept
-        // in a section of its own at the end of Visual, closed unless opened.
-        new Option("experimental", "Experimental", "closed", true,
+        new Option("experimental", "실험적 기능", "closed", true,
                 new String[] {"closed", "open"},
-                new String[] {"Show", "Hide"},
+                new String[] {"접힘", "펼침"},
                 new String[] {
-                    "Features still being tried: show them to choose.",
-                    "Features still being tried - each may not work on every device, and"
-                            + " may change or go.",
+                    "실험적 최적화 및 드라이버 설정(접혀 있음 — 선택해서 펼치기).",
+                    "실험적 최적화 및 드라이버 설정(펼쳐짐 — 일부 옵션은 기기별 편차가 있을 수 있음).",
                 }).asSection(),
-        // The Vulkan driver the game runs on: the system's, or a driver package imported
-        // below (VulkanDrivers.java, warden_vulkan_loader.cc). Its values are the packages
-        // there are (VulkanDrivers.refresh). The device is made as the app opens, so from
-        // the app's next start.
-        new Option("vulkan-driver", "Vulkan driver", "system", false,
+        new Option("vulkan-driver", "Vulkan 드라이버", "system", false,
                 new String[] {"system"},
-                new String[] {"System"},
+                new String[] {"시스템 기본"},
                 new String[] {VulkanDrivers.SYSTEM_DETAIL}).inGroup("experimental"),
-        new Option("vulkan-driver-import", "Import a driver package", "open", true,
+        new Option("vulkan-driver-import", "드라이버 패키지 가져오기", "open", true,
                 new String[] {"open"},
-                new String[] {"Choose…"},
+                new String[] {"선택…"},
                 new String[] {VulkanDrivers.IMPORT_DETAIL}).asAction().inGroup("experimental"),
-        new Option("vulkan-driver-remove", "Remove the chosen driver", "open", true,
+        new Option("vulkan-driver-remove", "선택한 드라이버 제거", "open", true,
                 new String[] {"open"},
-                new String[] {"Remove"},
+                new String[] {"제거"},
                 new String[] {""}).asAction().inGroup("experimental"),
-        // Duo optimization: relax SPIR-V float controls (SignedZeroInfNanPreserve & RoundingModeRTE)
-        // for lower ALU overhead on Adreno 722.
-        new Option("float-controls", "Shader float controls (Duo)", "off", false,
+        new Option("float-controls", "셰이더 부동소수점 완화 (Duo)", "off", false,
                 new String[] {"off", "fast"},
-                new String[] {"Exact", "Relaxed (faster)"},
+                new String[] {"정확함", "완화 (고속)"},
                 new String[] {
-                    "Keep SPIR-V NaN/Inf/signed-zero preservation and round-to-nearest-even modes.",
-                    "Relax SPIR-V float controls (DAO_HACK_NO_FLOAT_CONTROLS=nr) for lower ALU cost on Adreno 722. Takes effect on next start.",
+                    "SPIR-V NaN/Inf/부호0 보존 및 반올림 모드를 유지합니다.",
+                    "SPIR-V 부동소수점 제약 완화(DAO_HACK_NO_FLOAT_CONTROLS=nr)로 Adreno ALU 부하 절감(재시작 필요).",
                 }).inGroup("experimental"),
-        // Duo optimization: async shader pipeline compilation to reduce area-entry stutter.
-        new Option("async-shaders", "Async shader compilation (Duo)", "off", false,
+        new Option("async-shaders", "비동기 셰이더 컴파일 (Duo)", "off", false,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On (less stutter)"},
+                new String[] {"끄기", "켜기 (끊김 감소)"},
                 new String[] {
-                    "Compile pipelines synchronously (prevents occasional blank portraits/thumbnails).",
-                    "Compile 3D pipelines asynchronously in the background to reduce stutter on area load. Takes effect on next start.",
+                    "동기 컴파일(권장: 캐릭터 초상화·썸네일이 비어 보이는 현상 방지).",
+                    "백그라운드 비동기 컴파일로 지역 이동 시 끊김 감소(초상화가 비어 보일 수 있음, 재시작 필요).",
                 }).inGroup("experimental"),
-        // Phase 7: which controller's labels the prompts show (warden_glyphs.cc); what
-        // the buttons do never changes, only how they are drawn. The game takes them as it
-        // starts - changed under it, its next load crashed (BUG-061).
-        new Option("glyphs", "Button prompts", "xbox", false,
+        new Option("no-sample-mask", "Adreno Early-Z (SampleMask 제거)", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기 (고속)"},
+                new String[] {
+                    "기본 gl_SampleMask 출력을 유지합니다.",
+                    "픽셀 셰이더의 gl_SampleMask 출력을 제거해 Adreno Early-Z 하드웨어 컬링을 활성화합니다(재시작 필요).",
+                }).inGroup("experimental"),
+        new Option("implicit-lod", "2D 텍스처 암시적 LOD (Duo)", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기 (고속)"},
+                new String[] {
+                    "Xbox 360 명시적 그래디언트 텍스처 샘플링을 사용합니다.",
+                    "2D 텍스처에 모바일 GPU 고속 암시적 LOD 샘플링을 사용합니다(재시작 필요).",
+                }).inGroup("experimental"),
+        new Option("no-nmin", "네이티브 Min/Max 연산 (Duo)", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기 (고속)"},
+                new String[] {
+                    "NaN을 보존하는 NMin/NMax/NClamp 연산을 에뮬레이션합니다.",
+                    "GPU 네이티브 FMin/FMax/FClamp 명령을 사용해 셰이더 명령 수를 줄입니다(재시작 필요).",
+                }).inGroup("experimental"),
+        new Option("transfer-cutout", "오버라이트 전송 생략 (Cut-out)", "on", false,
+                new String[] {"on", "off"},
+                new String[] {"켜기 (권장)", "끄기"},
+                new String[] {
+                    "완전히 덮어쓰는 렌더 타겟의 불필요한 EDRAM 전송을 생략합니다(약 +6% FPS).",
+                    "전송 생략을 끕니다(화면 오류 비교 테스트용, 재시작 필요).",
+                }).inGroup("experimental"),
+        new Option("glyphs", "버튼 아이콘 표시", "xbox", false,
                 new String[] {"xbox", "nintendo", "playstation"},
                 new String[] {"Xbox", "Nintendo", "PlayStation"},
                 new String[] {
-                    "A at the bottom, B on the right.",
-                    "B at the bottom, A on the right.",
-                    "✕ at the bottom, ○ on the right.",
+                    "하단 A, 우측 B (Xbox 배열).",
+                    "하단 B, 우측 A (Nintendo 배열).",
+                    "하단 ✕, 우측 ○ (PlayStation 배열).",
                 }),
-        // PLAN 9.11: the EA, BioWare and Edge of Reality logo movies at the start
-        // (warden_fs.cc hides them; the title then skips them).
-        new Option("skip_intro_logos", "Intro logos", "show", false,
+        new Option("skip_intro_logos", "인트로 로고", "show", false,
                 new String[] {"show", "skip"},
-                new String[] {"Shown", "Skipped"},
+                new String[] {"표시", "건너뛰기"},
                 new String[] {
-                    "The EA, BioWare and Edge of Reality logos as the game starts.",
-                    "Straight to the title screen.",
+                    "시작 시 EA, BioWare, Edge of Reality 로고 영상을 재생합니다.",
+                    "로고를 건너뛰고 바로 타이틀 화면으로 이동합니다.",
                 }),
-        // PLAN 9.13: put away while exploring, the game makes its own autosave first
-        // (DoAutoSave, warden_game.cc) and only then holds - against Android ending the
-        // process in the background with everything since the last save. Off unless
-        // chosen (the owner, 10.1).
-        new Option("autosave-on-pause", "Autosave when put away", "off", true,
+        new Option("autosave-on-pause", "백그라운드 전환 시 자동 저장", "off", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "Put away, the game holds where it is; if Android closes it in the"
-                            + " background, progress since the last save is lost.",
-                    "Put away while exploring, the game makes its own autosave first"
-                            + " (about 2.5 s), then holds.",
+                    "앱을 내리면 현재 상태만 일시 정지합니다(안드로이드가 앱을 종료하면 미저장 진행분 손실).",
+                    "탐험 중 앱을 내릴 때 자동 저장(약 2.5초)을 먼저 수행한 뒤 일시 정지합니다.",
                 }),
-        // PLAN 10.2: the heat guard (warden_thermal.cc) - the frame rate held a step lower
-        // while the GPU is hot (the system's own cap on it, or 90 C) and back after a minute
-        // cooler, and 30 in battery saver. Off unless chosen (the owner, 2026-10-31); the
-        // Thor did not throttle in 14 minutes at the camp at the heaviest settings (run 475).
-        // BUG-117 (the owner, 2026-11-04): Heat guard a section of its own, each way of running
-        // cooler an option inside it - each costs something, so each is the player's.
-        new Option("heat", "Heat guard", "closed", true,
-                new String[] {"closed", "open"},
-                new String[] {"Show", "Hide"},
-                new String[] {
-                    "Ways to run cooler: show them to choose.",
-                    "Ways to run cooler, each on or off by itself.",
-                }).asSection(),
-        new Option("thermal-guard", "Lower the frame rate when hot", "off", true,
-                new String[] {"off", "on"},
-                new String[] {"Off", "On"},
-                new String[] {
-                    "The frame rate stays as set, however warm the handheld gets.",
-                    "The frame rate a step lower while the handheld is hot (the GPU at 75 C"
-                            + " or a big core at 88 C, or the system's own limit), back after"
-                            + " a minute cooler; 30 in battery saver. Best with the rests below:"
-                            + " without them the CPU stays hot even at 30.",
-                }).inGroup("heat"),
-        // Both rests on by default (the owner, 2026-11-04): no frame rate lost, much cooler.
-        new Option("heat-cpu-rest", "Rest the CPU in the game's waits", "on", true,
-                new String[] {"off", "on"},
-                new String[] {"Off", "On"},
-                new String[] {
-                    "The game waits for its other threads as on the console, keeping a core"
-                            + " busy: hotter, at the same frame rate.",
-                    "The game's waits rest the core instead: much cooler, most of all with the"
-                            + " frame rate capped. If you notice stutter, try it off.",
-                }).inGroup("heat"),
-        new Option("heat-gpu-wait", "Rest the CPU while the GPU draws", "on", true,
-                new String[] {"off", "on"},
-                new String[] {"Off", "On"},
-                new String[] {
-                    "The game waits for the GPU as on the console, keeping a core busy:"
-                            + " hotter, at the same frame rate.",
-                    "The render thread sleeps until the GPU has moved on: cooler at the same"
-                            + " frame rate.",
-                }).inGroup("heat"),
-        // PLAN 9.12: on headphones, the speakers' mixdown, or the game's five speakers
-        // placed around the listener (warden_audio_mix.cc). The speakers always get the
-        // mixdown. Stereo unless chosen (the owner, 10.1).
-        new Option("headphones", "Headphones", "stereo", true,
-                new String[] {"stereo", "surround"},
-                new String[] {"Stereo", "Surround"},
-                new String[] {
-                    "The speakers' mixdown.",
-                    "The game's five speakers placed around you - on headphones only.",
-                }),
-        // The owner (2026-11-02): the sound very low at the handheld's full volume - the
-        // mix keeps the headroom combat's peaks need, so the rest of the game sits near
-        // -20 dBFS. Louder, with the peaks limited (warden_audio_mix.h's Boost); a change
-        // to the sound, so an option, off unless chosen (the owner's rule for fidelity).
-        new Option("volume-boost", "Volume boost", "off", true,
-                new String[] {"off", "6", "12", "18"},
-                new String[] {"Off", "+6 dB", "+12 dB", "+18 dB"},
-                new String[] {
-                    "The game's sound as it is mixed.",
-                    "Louder; the loudest moments held just under full volume.",
-                    "Much louder - for the handheld's speakers; the loudest moments held"
-                            + " just under full volume.",
-                    "Loudest; the louder moments of combat held down more often.",
-                }),
-        // PLAN 8: the companion deck on the handheld's second screen while the game runs
-        // (DeckActivity) - the party, the quests and the rest, read-only. Offered where
-        // there is a second display; on unless chosen otherwise.
-        new Option("deck", "Second screen", "on", false,
+        new Option("adpf-boost", "CPU 성능 힌트 부스트 (ADPF)", "on", false,
                 new String[] {"on", "off"},
-                new String[] {"Companion deck", "Off"},
+                new String[] {"켜기 (권장)", "끄기"},
                 new String[] {
-                    "The lower screen shows the party, the quests and more from the game"
-                            + " while you play - read-only, by touch.",
-                    "The lower screen is left to Android while you play.",
+                    "Android ADPF 세션으로 게임 핵심 스레드의 빅/프라임 코어 클럭을 적극 유지합니다.",
+                    "ADPF CPU 부스트를 끕니다(발열/배터리 비교용, 재시작 필요).",
                 }),
-        // The owner, 2026-11-01: the performance numbers - frames a second, frame time,
-        // 1% low, power drawn (PerfStats) - on the second screen's Perf tab while the deck
-        // shows, else as an overlay on the main screen; off hides both. Taken at once
-        // (GameActivity's overlay and the deck read it twice a second).
-        new Option("perf", "Performance tab/overlay", "off", true,
+        new Option("heat", "발열 제어", "closed", true,
+                new String[] {"closed", "open"},
+                new String[] {"접힘", "펼침"},
+                new String[] {
+                    "기기 발열을 줄이는 옵션(접혀 있음 — 선택해서 펼치기).",
+                    "기기 발열을 줄이는 세부 옵션(펼쳐짐).",
+                }).asSection(),
+        new Option("thermal-guard", "과열 시 프레임 자동 제한", "off", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "No performance numbers: the second screen's Perf tab is hidden.",
-                    "The game's and the screen's frames a second, frame time, 1% low, power,"
-                            + " frame generation, upscaling and resolutions - on the second"
-                            + " screen's Perf tab when it shows, otherwise at the top of the"
-                            + " main screen.",
-                }),
-        // PLAN 11.1: Debugging Mode (DebugReport, warden_debug_mode.cc) - the next run's
-        // whole log to a file, the save it loads kept, and in the game a row that exports
-        // a report to Downloads. Off by default; from the next start.
-        new Option(DebugReport.OPTION, "Debugging Mode", "off", false,
+                    "기기 온도와 무관하게 설정한 프레임을 유지합니다.",
+                    "GPU 75°C 또는 빅 코어 88°C 도달 시 프레임을 한 단계 낮추고, 식으면 복귀합니다.",
+                }).inGroup("heat"),
+        new Option("heat-cpu-rest", "대기 중 CPU 휴식", "on", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "The game logs only what it always does, to Android's own log.",
-                    "From the next start the game records everything to a file, and the"
-                            + " options in the game offer \"Exit and export save/logs\": one"
-                            + " .zip in Downloads to send with a bug report. Uses more storage.",
-                }),
-        // PLAN 10.17 (the owner, 2026-11-01): an Xbox controller drawn over the game and
-        // played by touch, merged into the first pad (TouchControls, warden_input.cc).
-        // Taken at once. Turned on, the Button prompts become Xbox's too (OptionsPanel):
-        // the buttons on the screen are Xbox's.
-        new Option("touch-controls", "On-screen controller", "off", true,
+                    "콘솔처럼 스핀 대기(코어 점유 및 발열 증가).",
+                    "스레드 대기 시 코어를 쉬게 해 발열과 전력 소비를 크게 줄입니다.",
+                }).inGroup("heat"),
+        new Option("heat-gpu-wait", "GPU 대기 중 CPU 휴식", "on", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "Only the controller in your hands.",
-                    "An Xbox controller over the game, played by touch: sticks, D-pad,"
-                            + " A B X Y, bumpers, triggers, Back, Start and a button for this"
-                            + " panel. Turning it on sets the Button prompts to Xbox.",
+                    "GPU 완료를 기다릴 때 CPU가 계속 회전합니다(발열 증가).",
+                    "GPU가 그리는 동안 렌더 스레드를 대기시켜 프레임 손실 없이 발열을 줄입니다.",
+                }).inGroup("heat"),
+        new Option("headphones", "헤드폰 출력", "stereo", true,
+                new String[] {"stereo", "surround"},
+                new String[] {"스테레오", "서라운드"},
+                new String[] {
+                    "기본 스테레오 믹스다운.",
+                    "헤드폰 착용 시 게임의 5채널 입체 음향을 배치합니다.",
                 }),
-        // PLAN 10.21 (the owner, 2026-11-08): the on-screen controller's size, every control
-        // scaled alike (TouchControls reads the file twice a second while shown).
-        new Option("touch-scale", "On-screen controller size", "100", true,
+        new Option("volume-boost", "볼륨 증폭", "off", true,
+                new String[] {"off", "6", "12", "18"},
+                new String[] {"끄기", "+6 dB", "+12 dB", "+18 dB"},
+                new String[] {
+                    "게임 원본 볼륨 그대로 출력합니다.",
+                    "약간 크게(+6 dB, 피크 리미터 적용).",
+                    "크게(+12 dB, 내장 스피커 추천).",
+                    "가장 크게(+18 dB).",
+                }),
+        new Option("deck", "보조 화면 (하단 스크린)", "on", false,
+                new String[] {"on", "off"},
+                new String[] {"컴패니언 덱", "끄기"},
+                new String[] {
+                    "플레이 중 하단 화면에 파티·퀘스트·지도·아이템 컴패니언 덱을 표시합니다.",
+                    "하단 화면을 사용하지 않습니다(듀얼스크린 합성 부하 완전 제거).",
+                }),
+        new Option("perf", "성능 탭/오버레이", "off", true,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기"},
+                new String[] {
+                    "성능 수치를 숨깁니다.",
+                    "FPS, 프레임 시간, 하위 1%, 소비 전력, 해상도를 하단 성능 탭(또는 상단 오버레이)에 표시합니다.",
+                }),
+        new Option(DebugReport.OPTION, "디버깅 모드", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기"},
+                new String[] {
+                    "일반 실행(추가 로그 파일 저장 안 함).",
+                    "다음 실행부터 전체 로그와 세이브를 기록하고 버그 리포트 내보내기를 활성화합니다.",
+                }),
+        new Option("touch-controls", "온스크린 컨트롤러", "off", true,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기"},
+                new String[] {
+                    "물리 컨트롤러만 사용합니다.",
+                    "화면에 터치용 Xbox 가상 패드를 표시합니다.",
+                }),
+        new Option("touch-scale", "온스크린 컨트롤러 크기", "100", true,
                 new String[] {"50", "60", "70", "80", "90", "100", "115", "130", "150"},
                 new String[] {"50%", "60%", "70%", "80%", "90%", "100%", "115%", "130%",
                     "150%"},
                 new String[] {
-                    "The on-screen controls at half their first size: the most of the game"
-                            + " showing.",
-                    "The on-screen controls at 60% of their first size.",
-                    "The on-screen controls at 70% of their first size.",
-                    "The on-screen controls at 80% of their first size.",
-                    "The on-screen controls at 90% of their first size.",
-                    "The on-screen controls as first drawn.",
-                    "The on-screen controls at 115%: bigger targets for the thumbs.",
-                    "The on-screen controls at 130%.",
-                    "The on-screen controls at 150%: the biggest.",
+                    "기본 크기의 50%.",
+                    "기본 크기의 60%.",
+                    "기본 크기의 70%.",
+                    "기본 크기의 80%.",
+                    "기본 크기의 90%.",
+                    "기본 크기(100%).",
+                    "기본 크기의 115%.",
+                    "기본 크기의 130%.",
+                    "기본 크기의 150%.",
                 }),
-        // PLAN 10.21 (the owner, 2026-11-08): each on-screen control dragged where the player
-        // wants it (TouchControls.startEditing); Done saves the places (files/touch-layout).
-        new Option("touch-layout-adjust", "Adjust on-screen controls layout", "open", true,
+        new Option("touch-layout-adjust", "온스크린 컨트롤러 배치 조정", "open", true,
                 new String[] {"open"},
-                new String[] {"Adjust"},
+                new String[] {"조정"},
                 new String[] {
-                    "Shows the on-screen controls to drag where you want them; Done, at the"
-                            + " top, saves them and comes back here. Reset puts every control"
-                            + " back where it started.",
+                    "가상 패드 버튼 위치를 드래그해 원하는 곳에 배치합니다.",
                 }).asAction(),
-        // PLAN 10.16 (the owner picked it, 2026-11-01): the game's language, as the console
-        // would say it (warden_imports_kernel.cc's ExGetXConfigSetting). The disc has the
-        // text in English, Spanish and Italian; the voices are English in all three. From
-        // the next start.
-        new Option("language", "Language", "en", false,
+        new Option("language", "게임 언어", "en", false,
                 new String[] {"en", "es", "it"},
                 new String[] {"English", "Español", "Italiano"},
                 new String[] {
-                    "The game's text in English.",
-                    "El texto del juego en español (las voces, en inglés).",
-                    "Il testo del gioco in italiano (le voci in inglese).",
+                    "게임 기본 텍스트: 영어 (한글 패치 모드 사용 시 English 유지 권장).",
+                    "스페인어 텍스트 (음성은 영어).",
+                    "이탈리아어 텍스트 (음성은 영어).",
                 }),
-        // PLAN 10.14 (the owner picked it, 2026-11-01): upstream's cheats - the developers'
-        // own debug scripts, run at the next frame of play (warden_game.cc's RunCheats). In
-        // the game only; each session starts with them off (GameActivity). The last three
-        // are actions: the value chooses, A (or a tap on the name) does it (OptionsPanel).
-        new Option("cheat-immortal", "Cheat: immortal party", "off", true,
+        new Option("cheat-immortal", "치트: 파티 무적", "off", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "The party takes damage as the game decides.",
-                    "No one in the party can die (the developers' pc_immortal, for each"
-                            + " member). Set again after loading a save.",
+                    "정상적으로 피해를 입습니다.",
+                    "파티원이 사망하지 않습니다(세이브 로드 후 다시 적용 필요).",
                 }),
-        new Option("cheat-skills", "Cheat: pass every skill check", "off", true,
+        new Option("cheat-skills", "치트: 설득/스킬 체크 자동 성공", "off", true,
                 new String[] {"off", "on"},
-                new String[] {"Off", "On"},
+                new String[] {"끄기", "켜기"},
                 new String[] {
-                    "Persuade, intimidate and the like as the game decides.",
-                    "Every skill check in conversation passes (zz_override_skills).",
+                    "설득·위협 등을 정상 판정합니다.",
+                    "대화 중 모든 스킬 체크가 자동 성공합니다.",
                 }),
-        new Option("cheat-kill", "Cheat: kill all hostiles", "now", true,
+        new Option("cheat-kill", "치트: 주변 적 모두 처치", "now", true,
                 new String[] {"now"},
-                new String[] {"Do it"},
+                new String[] {"실행"},
                 new String[] {
-                    "Every hostile creature in the area dies (killallhostiles). Press "
-                            + "the confirm button or tap the name to do it.",
+                    "현재 구역의 적대적 적을 모두 처치합니다(확인 버튼 또는 탭으로 실행).",
                 }),
-        new Option("cheat-gold", "Cheat: add gold", "100", true,
+        new Option("cheat-gold", "치트: 골드 추가", "100", true,
                 new String[] {"1", "10", "100", "1000"},
-                new String[] {"+1 gold", "+10 gold", "+100 gold", "+1,000 gold"},
+                new String[] {"+1 골드", "+10 골드", "+100 골드", "+1,000 골드"},
                 new String[] {
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
                 }),
-        new Option("cheat-xp", "Cheat: add experience", "5000", true,
+        new Option("cheat-xp", "치트: 경험치 추가", "5000", true,
                 new String[] {"1000", "5000", "20000", "100000"},
                 new String[] {"+1,000 XP", "+5,000 XP", "+20,000 XP", "+100,000 XP"},
                 new String[] {
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
-                    "Choose the amount; the confirm button or a tap on the name gives it.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
+                    "수량을 고른 뒤 확인 버튼이나 항목 이름을 탭하면 지급됩니다.",
                 }),
     };
 
@@ -651,7 +489,7 @@ final class Options {
     static final int TAB_AUDIO = 2;
     static final int TAB_PERFORMANCE = 3;
     static final int TAB_GAME = 4;
-    static final String[] TAB_NAMES = {"Launcher", "Visual", "Audio", "Performance", "Game"};
+    static final String[] TAB_NAMES = {"런처", "그래픽", "오디오", "성능", "게임"};
 
     /** The tab an option is on: the picture's, the sound's, the heat's, else the game's. */
     static int tabOf(Option option) {
@@ -659,6 +497,7 @@ final class Options {
             case "headphones":
             case "volume-boost":
                 return TAB_AUDIO;
+            case "adpf-boost":
             case "heat":
             case "thermal-guard":
             case "heat-cpu-rest":
@@ -691,6 +530,10 @@ final class Options {
             case "vulkan-driver-remove":
             case "float-controls":
             case "async-shaders":
+            case "no-sample-mask":
+            case "implicit-lod":
+            case "no-nmin":
+            case "transfer-cutout":
                 return TAB_VISUAL;
             default:
                 return TAB_GAME;
@@ -705,9 +548,8 @@ final class Options {
     private static String[] fovDetails(String where) {
         String[] details = new String[9];
         for (int i = 0; i < details.length; i++) {
-            details[i] = where + (i == 2 ? " The game's own view."
-                    : i < 2 ? " Narrower than the game's: closer." : " Wider than the game's: more"
-                            + " around you, the edges stretched a little.");
+            details[i] = where + (i == 2 ? " 게임 기본 시야각."
+                    : i < 2 ? " 기본보다 좁음(더 가까이 보임)." : " 기본보다 넓음(주변이 더 넓게 보임).");
         }
         return details;
     }

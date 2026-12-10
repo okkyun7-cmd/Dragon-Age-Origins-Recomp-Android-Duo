@@ -41,6 +41,7 @@
 
 #include "ppc_recomp_shared.h"
 #include "warden_affinity.h"
+#include "warden_adpf.h"
 #include "warden_guest.h"
 #include "warden_guest_registers.h"
 #include "warden_net.h"
@@ -152,6 +153,10 @@ void* GuestThreadMain(void* argument) {
   // kept for the main thread and the efficiency cores for the OS (ARCHITECTURE.md §6).
   Affinity::Get().PinCurrentThreadToPerformance();
   pthread_setname_np(pthread_self(), thread->name.c_str());
+  if (thread->name.rfind("Eclipse::Update", 0) == 0 ||
+      thread->name.rfind("DragonAge::Rend", 0) == 0) {
+    adpf::RegisterCurrentThread();
+  }
 
   {
     std::unique_lock<std::mutex> lock(WaitMutex());
