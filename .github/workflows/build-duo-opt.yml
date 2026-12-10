@@ -102,14 +102,16 @@ jobs:
               encoding="utf-8",
           )
           sym_out = subprocess.check_output(
-              ["readelf", "-Ws", "--wide", str(warden_so)], text=True
+              ["nm", "-D", "-C", "--defined-only", str(warden_so)], text=True
           )
           imports = sorted({
               m.group(1)
-              for m in re.finditer(r"\b(__imp__([A-Za-z0-9_]+))\b", sym_out)
+              for m in re.finditer(r"\b(__imp__([A-Za-z0-9_]+))\(", sym_out)
               if not re.match(r"^(tu6_)?sub_[0-9A-Fa-f]{8}$", m.group(2))
           })
           print(f"Extracted {len(imports)} kernel imports from official libwarden.so")
+          if len(imports) < 240:
+              raise RuntimeError(f"Expected >=240 kernel imports, got {len(imports)}")
           shared_lines = ['#pragma once', '#include "ppc_config.h"', '#include "ppc_context.h"', '']
           shared_lines += [f"PPC_EXTERN_FUNC({name});" for name in imports]
           (ppc_dir / "ppc_recomp_shared.h").write_text("\n".join(shared_lines) + "\n", encoding="utf-8")
