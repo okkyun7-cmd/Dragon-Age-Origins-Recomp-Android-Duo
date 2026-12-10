@@ -740,6 +740,22 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
   // thumbnail came out empty and the portraits without faces (runs 306-313).
   // files/hack-async-pipelines brings upstream's default back.
   cvars::async_shader_compilation = false;
+  if (FILE* file = fopen((capture_dir + "/async-shaders").c_str(), "r")) {
+    char word[16] = {};
+    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
+      cvars::async_shader_compilation = true;
+      XELOGI("GPU: async shader compilation on (files/async-shaders)");
+    }
+    fclose(file);
+  }
+  if (FILE* file = fopen((capture_dir + "/float-controls").c_str(), "r")) {
+    char word[16] = {};
+    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "fast") == 0) {
+      setenv("DAO_HACK_NO_FLOAT_CONTROLS", "nr", 0);
+      XELOGI("GPU: shader float controls relaxed - nr (files/float-controls)");
+    }
+    fclose(file);
+  }
   // PLAN 10.9: Options -> Shader math (files/shader-math), Exact unless chosen (the owner,
   // 2026-10-31). Fast: IEEE multiplication instead of the Xenos rule that zero times
   // anything is +0 (the translator's DAO_HACK_NO_MUL_ZERO) - not exact, 0 * inf becomes

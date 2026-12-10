@@ -109,7 +109,7 @@ const Zones& TheZones() {
       const std::string type = ReadText(dir + "/type");
       if (type.rfind("gpuss-", 0) == 0) {
         z.gpu.push_back(dir + "/temp");
-      } else if (type.rfind("cpu-1-", 0) == 0) {
+      } else if (type.rfind("cpu-1-", 0) == 0 || type.rfind("cpu-2-", 0) == 0) {
         z.big.push_back(dir + "/temp");
       } else if (type == "xo-therm") {
         z.board = dir + "/temp";

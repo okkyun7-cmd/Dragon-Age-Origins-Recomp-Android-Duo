@@ -1,0 +1,114 @@
+name: Build DAO Recomp Duo-Opt APK
+
+on:
+  push:
+    branches:
+      - duo-opt
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Android SDK components
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;36.1.0" \
+            "cmake;3.31.6" \
+            "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/28.2.13676358" >> "${GITHUB_ENV}"
+
+      - name: Fetch third-party sources
+        run: |
+          python3 -c "import sys; sys.path.insert(0, 'tools'); import bootstrap; bootstrap.fetch_repos(False)"
+
+      - name: Assemble runtime, shaders, and native dependencies
+        run: |
+          python3 tools/assemble_runtime.py
+          python3 tools/build_xenia_shaders.py
+          python3 tools/build_fsr3_shaders.py
+          python3 tools/prepare_lsfg.py
+          python3 tools/assemble_dao_convert.py
+          python3 tools/prepare_deps.py
+
+      - name: Stage on-device compiler toolchain from official release APK
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, zipfile
+          from pathlib import Path
+
+          api_url = "https://api.github.com/repos/mabencs/Dragon-Age-Origins-Recomp-Android-Duo/releases/latest"
+          req = urllib.request.Request(api_url, headers={"User-Agent": "dao-duo-opt-ci"})
+          with urllib.request.urlopen(req) as r:
+              rel = json.loads(r.read().decode("utf-8"))
+          apk_url = None
+          for asset in rel.get("assets", []):
+              if asset.get("name", "").endswith(".apk"):
+                  apk_url = asset["browser_download_url"]
+                  print("Using release APK:", asset["name"])
+                  break
+          if not apk_url:
+              raise RuntimeError("No APK asset found in latest release")
+
+          apk_path = Path(os.environ["RUNNER_TEMP"]) / "official.apk"
+          urllib.request.urlretrieve(apk_url, apk_path)
+
+          stage = Path("build/gamecode-stage")
+          mapping = {
+              "lib/arm64-v8a/libllvm.so": stage / "jniLibs/arm64-v8a/libllvm.so",
+              "lib/arm64-v8a/libxenonrecomp.so": stage / "jniLibs/arm64-v8a/libxenonrecomp.so",
+              "assets/gamecode/toolchain.zip": stage / "assets/gamecode/toolchain.zip",
+          }
+          with zipfile.ZipFile(apk_path, "r") as z:
+              for src, dst in mapping.items():
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(src) as inp, open(dst, "wb") as out:
+                      out.write(inp.read())
+                  print(f"Staged {dst} ({dst.stat().st_size:,} bytes)")
+          PY
+
+      - name: Generate release signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "${RUNNER_TEMP}/dao-duo.jks" \
+            -storepass android -keypass android \
+            -alias daoduo -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=DAO Duo Opt,O=Local,C=KR"
+          cat > "${RUNNER_TEMP}/dao-release.properties" <<EOF
+          storeFile=dao-duo.jks
+          storePassword=android
+          keyAlias=daoduo
+          keyPassword=android
+          EOF
+
+      - name: Build Duo-Opt Release APK
+        run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease \
+            "-Pwarden.releaseSigning=${RUNNER_TEMP}/dao-release.properties" \
+            || (sleep 20 && ./gradlew --no-daemon :app:assembleRelease "-Pwarden.releaseSigning=${RUNNER_TEMP}/dao-release.properties")
+          cp app/build/outputs/apk/release/app-release.apk "${RUNNER_TEMP}/dao-recomp-duo-opt.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dao-recomp-duo-opt-apk
+          path: ${{ runner.temp }}/dao-recomp-duo-opt.apk
+          retention-days: 14

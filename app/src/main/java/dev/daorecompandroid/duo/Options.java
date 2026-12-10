@@ -389,6 +389,23 @@ final class Options {
                 new String[] {"open"},
                 new String[] {"Remove"},
                 new String[] {""}).asAction().inGroup("experimental"),
+        // Duo optimization: relax SPIR-V float controls (SignedZeroInfNanPreserve & RoundingModeRTE)
+        // for lower ALU overhead on Adreno 722.
+        new Option("float-controls", "Shader float controls (Duo)", "off", false,
+                new String[] {"off", "fast"},
+                new String[] {"Exact", "Relaxed (faster)"},
+                new String[] {
+                    "Keep SPIR-V NaN/Inf/signed-zero preservation and round-to-nearest-even modes.",
+                    "Relax SPIR-V float controls (DAO_HACK_NO_FLOAT_CONTROLS=nr) for lower ALU cost on Adreno 722. Takes effect on next start.",
+                }).inGroup("experimental"),
+        // Duo optimization: async shader pipeline compilation to reduce area-entry stutter.
+        new Option("async-shaders", "Async shader compilation (Duo)", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"Off", "On (less stutter)"},
+                new String[] {
+                    "Compile pipelines synchronously (prevents occasional blank portraits/thumbnails).",
+                    "Compile 3D pipelines asynchronously in the background to reduce stutter on area load. Takes effect on next start.",
+                }).inGroup("experimental"),
         // Phase 7: which controller's labels the prompts show (warden_glyphs.cc); what
         // the buttons do never changes, only how they are drawn. The game takes them as it
         // starts - changed under it, its next load crashed (BUG-061).

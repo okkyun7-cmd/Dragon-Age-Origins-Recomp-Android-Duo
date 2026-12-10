@@ -312,7 +312,7 @@ final class DeckView extends LinearLayout {
         private final Map<String, String> names = new java.util.HashMap<>();
 
         PartyTab() {
-            super("Party");
+            super("파티");
             LinearLayout column = new LinearLayout(context);
             column.setOrientation(VERTICAL);
             heading = text(13, FAINT);
@@ -423,7 +423,7 @@ final class DeckView extends LinearLayout {
         private long noteUntil;
 
         QuickbarTab() {
-            super("Quickbar");
+            super("퀵바");
             String glyphs = readWord(new java.io.File(context.getFilesDir(), "glyphs"));
             // Slots 0-2 are the left, top and right face buttons (X, Y, B on an Xbox pad).
             if ("nintendo".equals(glyphs)) {
@@ -754,12 +754,12 @@ final class DeckView extends LinearLayout {
                 marks.add(0, kind);
             }
             status.setText(TextUtils.join(" · ", marks));
-            health.set("Health", number(values.get(prefix + "Attributes.7.Current")),
+            health.set("체력", number(values.get(prefix + "Attributes.7.Current")),
                     number(values.get(prefix + "Attributes.7.Total")), HEALTH);
             boolean mana = "1".equals(values.get(prefix + "Stats.ClassHasMana"));
             double energyNow = number(values.get(prefix + "Attributes.8.Current"));
             double energyMax = energyPool(values, prefix);
-            energy.set(mana ? "Mana" : "Stamina", energyNow, energyMax, mana ? MANA : STAMINA);
+            energy.set(mana ? "마나" : "기력", energyNow, energyMax, mana ? MANA : STAMINA);
             if (ring != null) {
                 ring.set(title, fraction(values.get(prefix + "Attributes.7.Current"),
                         values.get(prefix + "Attributes.7.Total")),
@@ -1219,7 +1219,7 @@ final class DeckView extends LinearLayout {
         private static final String COMPLETED_PAGE = "quests:completed-page";
 
         QuestsTab() {
-            super("Quests");
+            super("퀘스트");
         }
 
         @Override
@@ -1398,7 +1398,7 @@ final class DeckView extends LinearLayout {
         private final MapView map;
 
         MapTab() {
-            super("Map");
+            super("지도");
             map = new MapView(context);
             view = map;
         }
@@ -2190,7 +2190,7 @@ final class DeckView extends LinearLayout {
     /** Tactics, read-only: each member's slots - condition, command and target by number. */
     private final class TacticsTab extends ListTab {
         TacticsTab() {
-            super("Tactics");
+            super("전술");
         }
 
         @Override
@@ -2250,7 +2250,7 @@ final class DeckView extends LinearLayout {
      */
     private final class CodexTab extends ListTab {
         CodexTab() {
-            super("Codex");
+            super("코덱스");
         }
 
         @Override
@@ -2351,7 +2351,7 @@ final class DeckView extends LinearLayout {
         private String lastAnswer = "";
 
         ItemsTab() {
-            super("Items");
+            super("아이템");
             itemsTab = this;
         }
 
@@ -2624,7 +2624,7 @@ final class DeckView extends LinearLayout {
         private final FrameGraph graph;
 
         PerformanceTab() {
-            super("Perf");
+            super("성능");
             LinearLayout column = new LinearLayout(context);
             column.setOrientation(VERTICAL);
             LinearLayout numbers = new LinearLayout(context);
