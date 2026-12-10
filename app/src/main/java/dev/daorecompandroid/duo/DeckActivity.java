@@ -35,11 +35,17 @@ import java.util.Map;
 public final class DeckActivity extends Activity {
 
     private static final String TAG = "WardenDeck";
-    private static final long PULL_MS = 100;
+    private static final long PULL_MS = 200;
+    private static final int FACE_POLL_EVERY = 10;
 
     private volatile DeckView deck;
+    private volatile boolean forceUpdate = true;
     /** The pull thread's: what the game was last told the deck has open. */
     private String watchesSent = "";
+    private String lastSnapshot;
+    private boolean lastConnected;
+    private boolean lastPerf;
+    private boolean hasPushedOnce;
     private HandlerThread pullThread;
     private Handler pull;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -84,32 +90,46 @@ public final class DeckActivity extends Activity {
                 return;
             }
             IBinder binder = service;
+            DeckView currentDeck = deck;
+            boolean needsFrames = currentDeck != null && currentDeck.needsFrames();
             String snapshot = null;
             long[] frames = null;
             if (binder != null) {
                 sendWatches(binder);
                 snapshot = call(binder, DeckService.SNAPSHOT, false).text;
-                frames = call(binder, DeckService.FRAMES, true).numbers;
+                if (needsFrames) {
+                    frames = call(binder, DeckService.FRAMES, true).numbers;
+                }
             }
-            final Map<String, String> values = DeckSource.parse(snapshot);
-            final long[] frameStats = frames;
             final boolean connected = binder != null && snapshot != null;
             // The "Performance tab/overlay" option, taken at once (the same files dir).
             final boolean perf = "on".equals(
                     Options.read(getFilesDir(), Options.byFile("perf")));
-            ui.post(() -> {
-                if (!closing && deck != null) {
-                    try {
-                        deck.setPerfVisible(perf);
-                        deck.update(values, frameStats, connected);
-                    } catch (RuntimeException e) {
-                        // The deck's own fault: it closes, the game is untouched.
-                        Log.e(TAG, "deck: update failed - closing", e);
-                        close();
+            boolean changed = forceUpdate || !hasPushedOnce || needsFrames
+                    || connected != lastConnected || perf != lastPerf
+                    || (snapshot == null ? lastSnapshot != null : !snapshot.equals(lastSnapshot));
+            if (changed) {
+                forceUpdate = false;
+                hasPushedOnce = true;
+                lastSnapshot = snapshot;
+                lastConnected = connected;
+                lastPerf = perf;
+                final Map<String, String> values = DeckSource.parse(snapshot);
+                final long[] frameStats = frames;
+                ui.post(() -> {
+                    if (!closing && deck != null) {
+                        try {
+                            deck.setPerfVisible(perf);
+                            deck.update(values, frameStats, connected);
+                        } catch (RuntimeException e) {
+                            // The deck's own fault: it closes, the game is untouched.
+                            Log.e(TAG, "deck: update failed - closing", e);
+                            close();
+                        }
                     }
-                }
-            });
-            if (binder != null && pulls++ % 5 == 0) {
+                });
+            }
+            if (binder != null && pulls++ % FACE_POLL_EVERY == 0) {
                 faces.poll(new DeckFaces.Fetch() {
                     @Override
                     public int[] generations() {
@@ -287,6 +307,8 @@ public final class DeckActivity extends Activity {
         deck.setQuickbar(this::sendQuickslot);
         deck.setItems(this::sendItem);
         setContentView(deck);
+        DeckView.applyFrameRateHint(getWindow(), deck);
+        forceUpdate = true;
         // PLAN 8.4: the game's own typefaces and HUD art, made from its data the first
         // time (a few hundred milliseconds, off this thread) - the deck made again with
         // them.
@@ -305,6 +327,8 @@ public final class DeckActivity extends Activity {
                             }
                         }
                         setContentView(deck);
+                        DeckView.applyFrameRateHint(getWindow(), deck);
+                        forceUpdate = true;
                     }
                 });
             }

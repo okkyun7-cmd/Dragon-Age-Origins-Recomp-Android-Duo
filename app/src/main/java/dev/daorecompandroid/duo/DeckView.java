@@ -41,6 +41,8 @@ import java.util.Map;
 final class DeckView extends LinearLayout {
 
     // SECOND-SCREEN.md §4's palette.
+    static final float DECK_TARGET_FPS = 20f;
+    static final long DECK_FRAME_INTERVAL_MS = 50L;
     static final int DEEP = 0xFF0E0B09;
     static final int STONE = 0xFF1A1613;
     static final int EDGE = 0xFF2E2822;
@@ -87,12 +89,30 @@ final class DeckView extends LinearLayout {
     private final TextView footerRight;
     private final LinearLayout footer;
     private final View footerRule;
-    private int current = -1;
+    private volatile int current = -1;
     /** The Perf tab's place, and whether the "Performance tab/overlay" option shows it. */
     private int perfIndex = -1;
     private boolean perfVisible = true;
     private Map<String, String> lastValues = Collections.emptyMap();
     private long[] lastFrames;
+    private boolean lastConnected;
+    private boolean hasUpdatedOnce;
+    private long lastUpdateUptimeMs;
+    private boolean pendingUpdateScheduled;
+    private Map<String, String> pendingValues;
+    private long[] pendingFrames;
+    private boolean pendingConnected;
+    private final Runnable flushPendingUpdate = () -> {
+        pendingUpdateScheduled = false;
+        if (pendingValues != null) {
+            Map<String, String> v = pendingValues;
+            long[] f = pendingFrames;
+            boolean c = pendingConnected;
+            pendingValues = null;
+            pendingFrames = null;
+            applyUpdate(v, f, c);
+        }
+    };
     /** What is unfolded on the Quests and Codex tabs, kept from one start to the next. */
     private final android.content.SharedPreferences foldStore;
     private final java.util.Set<String> unfolded = new java.util.TreeSet<>();
@@ -193,20 +213,76 @@ final class DeckView extends LinearLayout {
         select(0);
     }
 
-    /** New data, on the UI thread: the current tab updates, the footer with it. */
+    /** Hint Android/SurfaceFlinger to pace the companion screen at ~20fps. */
+    static void applyFrameRateHint(android.view.Window window, View view) {
+        if (window != null) {
+            android.view.WindowManager.LayoutParams lp = window.getAttributes();
+            if (lp != null && lp.preferredRefreshRate != DECK_TARGET_FPS) {
+                lp.preferredRefreshRate = DECK_TARGET_FPS;
+                window.setAttributes(lp);
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 35) {
+                View decor = window.getDecorView();
+                if (decor != null) {
+                    decor.setRequestedFrameRate(DECK_TARGET_FPS);
+                }
+            }
+        }
+        if (view != null && android.os.Build.VERSION.SDK_INT >= 35) {
+            view.setRequestedFrameRate(DECK_TARGET_FPS);
+        }
+    }
+
+    /** True only while the Performance tab is active (any thread). */
+    boolean needsFrames() {
+        return perfVisible && current == perfIndex && perfIndex >= 0;
+    }
+
+    /** New data, on the UI thread: throttled to <=20fps and skipped when unchanged. */
     void update(Map<String, String> values, long[] frames, boolean connected) {
+        long now = android.os.SystemClock.uptimeMillis();
+        long elapsed = now - lastUpdateUptimeMs;
+        if (hasUpdatedOnce && elapsed < DECK_FRAME_INTERVAL_MS) {
+            pendingValues = values;
+            pendingFrames = frames;
+            pendingConnected = connected;
+            if (!pendingUpdateScheduled) {
+                pendingUpdateScheduled = true;
+                postDelayed(flushPendingUpdate, DECK_FRAME_INTERVAL_MS - elapsed);
+            }
+            return;
+        }
+        applyUpdate(values, frames, connected);
+    }
+
+    private void applyUpdate(Map<String, String> values, long[] frames, boolean connected) {
+        boolean onPerf = current == perfIndex && perfIndex >= 0;
+        if (hasUpdatedOnce && !onPerf && connected == lastConnected && values.equals(lastValues)) {
+            return;
+        }
+        hasUpdatedOnce = true;
+        lastUpdateUptimeMs = android.os.SystemClock.uptimeMillis();
         // Sorted once a pull: the tabs read ranges of keys from it.
         values = new java.util.TreeMap<>(values);
         lastValues = values;
         lastFrames = frames;
+        lastConnected = connected;
         tabs.get(current).update(values, frames);
         watches = tabs.get(current).watching();
-        footerLeft.setText(connected ? "" : "Waiting for the game…");
-        footerRight.setText("");
+        setTextIfChanged(footerLeft, connected ? "" : "게임 연결 대기 중…");
+        setTextIfChanged(footerRight, "");
         int footerShown = connected ? GONE : VISIBLE;
         if (footer.getVisibility() != footerShown) {
             footer.setVisibility(footerShown);
             footerRule.setVisibility(footerShown);
+        }
+    }
+
+    private static void setTextIfChanged(TextView tv, CharSequence text) {
+        CharSequence wanted = text == null ? "" : text;
+        CharSequence cur = tv.getText();
+        if (cur == null || !cur.toString().equals(wanted.toString())) {
+            tv.setText(wanted);
         }
     }
 
@@ -245,7 +321,7 @@ final class DeckView extends LinearLayout {
     /** The game's answer: "" it will do it, else why not; null it could not be reached. */
     void itemAnswer(String why) {
         if (itemsTab != null) {
-            itemsTab.answer(why == null ? "The game could not be reached." : why);
+            itemsTab.answer(why == null ? "게임에 연결할 수 없습니다." : why);
         }
     }
 
@@ -318,7 +394,7 @@ final class DeckView extends LinearLayout {
             heading = text(13, FAINT);
             column.addView(heading);
             empty = text(15, FAINT);
-            empty.setText("The party appears here once the game shows its portraits.");
+            empty.setText("게임에 파티 초상화가 표시되면 여기에 나타납니다.");
             empty.setPadding(0, dp(16), 0, 0);
             column.addView(empty);
             for (int i = 0; i < MEMBERS; i++) {
@@ -357,7 +433,10 @@ final class DeckView extends LinearLayout {
                 String portrait = values.get(prefix + "Portrait");
                 boolean present = portrait != null && !portrait.isEmpty()
                         && number(values.get(prefix + "Attributes.7.Total")) > 0;
-                cards[i].root.setVisibility(present ? VISIBLE : INVISIBLE);
+                int cardVis = present ? VISIBLE : INVISIBLE;
+                if (cards[i].root.getVisibility() != cardVis) {
+                    cards[i].root.setVisibility(cardVis);
+                }
                 if (!present) {
                     continue;
                 }
@@ -369,10 +448,13 @@ final class DeckView extends LinearLayout {
                 }
                 cards[i].show(name != null ? name : portraitName(portrait), prefix, values);
             }
-            empty.setVisibility(shown == 0 ? VISIBLE : GONE);
+            int emptyVis = shown == 0 ? VISIBLE : GONE;
+            if (empty.getVisibility() != emptyVis) {
+                empty.setVisibility(emptyVis);
+            }
             String potions = values.get("Party.HealingPotionCount");
-            heading.setText(gameMode(values.get("GameModeController.CurrentGameMode"))
-                    + (potions != null ? "   ·   healing potions " + potions : ""));
+            setTextIfChanged(heading, gameMode(values.get("GameModeController.CurrentGameMode"))
+                    + (potions != null ? "   ·   치유 물약 " + potions : ""));
         }
     }
 
@@ -420,7 +502,14 @@ final class DeckView extends LinearLayout {
         private final QuickTile[] tiles = new QuickTile[SLOTS];
         private final String[] buttonNames;
         private final String triggerName;
-        private long noteUntil;
+        private static final String DEFAULT_NOTE = "슬롯을 탭하면 게임에서 해당 버튼이 눌립니다.";
+        private final Runnable resetNote = new Runnable() {
+            @Override
+            public void run() {
+                setTextIfChanged(note, DEFAULT_NOTE);
+                note.setTextColor(FAINT);
+            }
+        };
 
         QuickbarTab() {
             super("퀵바");
@@ -442,7 +531,7 @@ final class DeckView extends LinearLayout {
             heading.setTypeface(headingFace);
             column.addView(heading);
             note = text(13, FAINT);
-            note.setText("A tap presses the slot's own button in the game.");
+            note.setText(DEFAULT_NOTE);
             note.setPadding(0, dp(2), 0, dp(6));
             column.addView(note);
             for (int row = 0; row < 2; row++) {
@@ -473,25 +562,21 @@ final class DeckView extends LinearLayout {
 
         void answer(int slot, String why) {
             if (why == null) {
-                note.setText("The game cannot be reached.");
+                setTextIfChanged(note, "게임에 연결할 수 없습니다.");
             } else if (why.isEmpty()) {
-                note.setText("Pressed " + tiles[slot].button + ".");
+                setTextIfChanged(note, tiles[slot].button + " 입력됨.");
             } else {
-                note.setText("Not pressed: " + why + ".");
+                setTextIfChanged(note, "실행 불가: " + why);
             }
             note.setTextColor(why != null && why.isEmpty() ? BRASS : FAINT);
-            noteUntil = System.currentTimeMillis() + 2500;
+            note.removeCallbacks(resetNote);
+            note.postDelayed(resetNote, 2500);
         }
 
         @Override
         void update(Map<String, String> values, long[] frames) {
             String name = values.get("GUI.SelectedChar.Name");
-            heading.setText(name != null && !name.isEmpty() ? name + "'s quickbar" : "Quickbar");
-            if (noteUntil != 0 && System.currentTimeMillis() > noteUntil) {
-                noteUntil = 0;
-                note.setText("A tap presses the slot's own button in the game.");
-                note.setTextColor(FAINT);
-            }
+            setTextIfChanged(heading, name != null && !name.isEmpty() ? name + "의 퀵바" : "퀵바");
             String mode = values.get("GameModeController.CurrentGameMode");
             boolean usable = "0".equals(mode) || "1".equals(mode);
             for (int i = 0; i < SLOTS; i++) {
@@ -501,7 +586,7 @@ final class DeckView extends LinearLayout {
                     // uses): the tile shows and presses what the HUD does.
                     int potions = (int) number(values.get("Party.HealingPotionCount"));
                     tiles[i].set(true, "ico_hlth_poultice", 0, potions, potions <= 0, false, usable);
-                    tiles[i].setTitle("Health poultice");
+                    tiles[i].setTitle("치유 물약");
                     tiles[i].countAlways = true;
                     continue;
                 }
@@ -606,7 +691,7 @@ final class DeckView extends LinearLayout {
                 paint.setTextSize(dp(13));
                 paint.setColor(FAINT);
                 paint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("empty", w / 2, h / 2 + dp(5), paint);
+                canvas.drawText("비어 있음", w / 2, h / 2 + dp(5), paint);
                 paint.setTextAlign(Paint.Align.LEFT);
                 if (flashing) {
                     postInvalidateDelayed(300 - since);
@@ -698,13 +783,19 @@ final class DeckView extends LinearLayout {
 
         PortraitRing ring;
         private final LinearLayout column;
+        private final GradientDrawable normalBg;
+        private final GradientDrawable selectedBg;
+        private boolean hasShown;
+        private boolean lastSelected;
 
         MemberCard() {
             root = new LinearLayout(context);
             root.setOrientation(HORIZONTAL);
             root.setGravity(Gravity.CENTER_VERTICAL);
             root.setPadding(dp(10), dp(6), dp(10), dp(6));
-            root.setBackground(frame(STONE, EDGE));
+            normalBg = frame(STONE, EDGE);
+            selectedBg = frame(STONE, BRASS_DIM);
+            root.setBackground(normalBg);
             if (art != null) {
                 ring = new PortraitRing(context);
                 LayoutParams ringParams = new LayoutParams(dp(78), dp(78));
@@ -732,28 +823,32 @@ final class DeckView extends LinearLayout {
 
         void show(String title, String prefix, Map<String, String> values) {
             boolean selected = "1".equals(values.get(prefix + "UserSelected"));
-            name.setText(title);
-            name.setTextColor(selected ? BRASS : PARCHMENT);
-            root.setBackground(frame(STONE, selected ? BRASS_DIM : EDGE));
+            setTextIfChanged(name, title);
+            if (!hasShown || selected != lastSelected) {
+                hasShown = true;
+                lastSelected = selected;
+                name.setTextColor(selected ? BRASS : PARCHMENT);
+                root.setBackground(selected ? selectedBg : normalBg);
+            }
             List<String> marks = new ArrayList<>();
             if ("1".equals(values.get(prefix + "Poisoned"))) {
-                marks.add("poisoned");
+                marks.add("중독");
             }
             if ("1".equals(values.get(prefix + "Paralyzed"))) {
-                marks.add("paralysed");
+                marks.add("마비");
             }
             if ("1".equals(values.get(prefix + "PortraitLevelUp"))) {
-                marks.add("level up");
+                marks.add("레벨 업");
             }
             if ("1".equals(values.get(prefix + "IsDead"))) {
-                marks.add("fallen");
+                marks.add("전투 불능");
             }
             String kind = (orEmpty(values.get(prefix + "Stats.RaceName")) + " "
                     + orEmpty(values.get(prefix + "Stats.ClassName"))).trim();
             if (!kind.isEmpty()) {
                 marks.add(0, kind);
             }
-            status.setText(TextUtils.join(" · ", marks));
+            setTextIfChanged(status, TextUtils.join(" · ", marks));
             health.set("체력", number(values.get(prefix + "Attributes.7.Current")),
                     number(values.get(prefix + "Attributes.7.Total")), HEALTH);
             boolean mana = "1".equals(values.get(prefix + "Stats.ClassHasMana"));
@@ -936,8 +1031,11 @@ final class DeckView extends LinearLayout {
         final TextView amount;
         final View fill;
         final View rest;
+        private int lastColour;
+        private float lastPart = -1f;
 
         Bar(int colour) {
+            lastColour = colour;
             root = new LinearLayout(context);
             root.setOrientation(HORIZONTAL);
             root.setGravity(Gravity.CENTER_VERTICAL);
@@ -959,13 +1057,19 @@ final class DeckView extends LinearLayout {
         }
 
         void set(String what, double current, double total, int colour) {
-            label.setText(what);
-            fill.setBackgroundColor(colour);
+            setTextIfChanged(label, what);
+            if (colour != lastColour) {
+                lastColour = colour;
+                fill.setBackgroundColor(colour);
+            }
             float part = total > 0 ? (float) Math.max(0, Math.min(1, current / total)) : 0f;
-            ((LayoutParams) fill.getLayoutParams()).weight = part;
-            ((LayoutParams) rest.getLayoutParams()).weight = 1f - part;
-            fill.requestLayout();
-            amount.setText(Math.round(current) + " / " + Math.round(total));
+            if (lastPart < 0f || Math.abs(part - lastPart) >= 0.002f) {
+                lastPart = part;
+                ((LayoutParams) fill.getLayoutParams()).weight = part;
+                ((LayoutParams) rest.getLayoutParams()).weight = 1f - part;
+                fill.requestLayout();
+            }
+            setTextIfChanged(amount, Math.round(current) + " / " + Math.round(total));
         }
     }
 
@@ -995,7 +1099,7 @@ final class DeckView extends LinearLayout {
             }
         }
         if (name.isEmpty() || name.equals("player")) {
-            return "The Warden";
+            return "워든";
         }
         return Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
@@ -1006,16 +1110,16 @@ final class DeckView extends LinearLayout {
             return "";
         }
         switch (mode) {
-            case "0": return "Exploring";
-            case "1": return "In combat";
-            case "2": return "Fallen";
-            case "3": return "In the menus";
-            case "4": return "In conversation";
-            case "5": return "Cutscene";
-            case "8": return "Title screen";
-            case "9": return "Loading";
-            case "11": return "Character creation";
-            case "12": return "Levelling up";
+            case "0": return "탐험 중";
+            case "1": return "전투 중";
+            case "2": return "전투 불능";
+            case "3": return "메뉴";
+            case "4": return "대화 중";
+            case "5": return "컷신";
+            case "8": return "타이틀 화면";
+            case "9": return "로딩 중";
+            case "11": return "캐릭터 생성";
+            case "12": return "레벨 업";
             default: return "";
         }
     }
@@ -1280,10 +1384,10 @@ final class DeckView extends LinearLayout {
                 String group = "Journal.PlotGroups." + g + ".";
                 if (resRef.equals(values.get(group + "ResRef"))) {
                     String name = orEmpty(values.get(group + "Name"));
-                    return name.isEmpty() ? "Other quests" : name;
+                    return name.isEmpty() ? "기타 퀘스트" : name;
                 }
             }
-            return "Other quests";
+            return "기타 퀘스트";
         }
 
         /** The two pages' choice, as the journal has them. */
@@ -1291,8 +1395,8 @@ final class DeckView extends LinearLayout {
             boolean onCompleted = unfolded.contains(COMPLETED_PAGE);
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(HORIZONTAL);
-            String[] names = {"Current Quests  (" + current + ")",
-                    "Completed Quests  (" + completed + ")"};
+            String[] names = {"진행 중인 퀘스트  (" + current + ")",
+                    "완료된 퀘스트  (" + completed + ")"};
             for (int i = 0; i < 2; i++) {
                 boolean chosen = (i == 1) == onCompleted;
                 TextView page = text(15, chosen ? BRASS : FAINT);
@@ -1326,7 +1430,7 @@ final class DeckView extends LinearLayout {
                 texts.put(stored, description);
             }
             if (description.isEmpty()) {
-                description = onCompleted ? "Reading the journal…" : "";
+                description = onCompleted ? "일지를 불러오는 중…" : "";
             }
             if (!description.isEmpty()) {
                 parchment((depth > 0 && plot.completed ? "✓  " : "") + description, depth * 16);
@@ -1345,13 +1449,13 @@ final class DeckView extends LinearLayout {
             List<Plot> current = quests(values, CURRENT);
             List<Plot> completed = quests(values, COMPLETED);
             if ("1".equals(values.get("Party.InCamp"))) {
-                line("In the party's camp", 13, FAINT);
+                line("파티 야영지", 13, FAINT);
             }
             pages(current.size(), completed.size());
             boolean onCompleted = unfolded.contains(COMPLETED_PAGE);
             List<Plot> shown = onCompleted ? completed : current;
             if (shown.isEmpty()) {
-                note(onCompleted ? "No quests completed yet." : "No quests in the journal yet.");
+                note(onCompleted ? "완료된 퀘스트가 없습니다." : "진행 중인 퀘스트가 없습니다.");
             }
             for (String group : groupOrder(values, shown)) {
                 List<Plot> quests = new ArrayList<>();
@@ -1380,7 +1484,7 @@ final class DeckView extends LinearLayout {
             }
             List<Integer> givers = indices(values, "Journal.PlotGivers.");
             if (!givers.isEmpty()) {
-                heading("Quest givers nearby");
+                heading("주변 퀘스트 NPC");
                 for (int giver : givers) {
                     line(orEmpty(values.get("Journal.PlotGivers." + giver + ".PlaceableName")),
                             14, TEXT);
@@ -1447,8 +1551,27 @@ final class DeckView extends LinearLayout {
         // second (warden_deck.cc); each member's icon glides from where it was drawn to the new
         // place over GLIDE_MS, so it moves on every frame between two reads. A jump longer
         // than GLIDE_SNAP world units (a new area, a teleport) is taken at once.
-        private static final long GLIDE_MS = 110;
+        private static final long GLIDE_MS = 200;
         private static final float GLIDE_SNAP = 15f;
+        private long lastDrawUptimeMs;
+        private boolean throttledInvalidatePending;
+        private final Runnable runThrottledInvalidate = () -> {
+            throttledInvalidatePending = false;
+            invalidate();
+        };
+
+        private void invalidateThrottled() {
+            long now = android.os.SystemClock.uptimeMillis();
+            long elapsed = now - lastDrawUptimeMs;
+            if (elapsed >= DECK_FRAME_INTERVAL_MS) {
+                removeCallbacks(runThrottledInvalidate);
+                throttledInvalidatePending = false;
+                invalidate();
+            } else if (!throttledInvalidatePending) {
+                throttledInvalidatePending = true;
+                postDelayed(runThrottledInvalidate, DECK_FRAME_INTERVAL_MS - elapsed);
+            }
+        }
         private final List<Integer> members = new ArrayList<>();
         private final java.util.HashMap<Integer, float[]> glideFrom = new java.util.HashMap<>();
         private final java.util.HashMap<Integer, float[]> shownAt = new java.util.HashMap<>();
@@ -1489,7 +1612,7 @@ final class DeckView extends LinearLayout {
                         panY = fy - (fy - panY) / zoom * next;
                         zoom = next;
                         clampPan();
-                        invalidate();
+                        invalidateThrottled();
                         return true;
                     }
                 });
@@ -1612,7 +1735,7 @@ final class DeckView extends LinearLayout {
                 add(values, prefix, orEmpty(values.get(prefix + "Name")), m == selected ? 3 : 2,
                         GLYPH_PERSON, m);
             }
-            invalidate();
+            invalidateThrottled();
         }
 
         /**
@@ -1628,31 +1751,33 @@ final class DeckView extends LinearLayout {
             if (i.contains("exit")) {
                 return GLYPH_DOOR;
             }
-            if (has(n, "smith", "armour", "armor", "weapon", "forge", "herrer", "fabbr", "armer")) {
+            if (has(n, "smith", "armour", "armor", "weapon", "forge", "herrer", "fabbr", "armer",
+                    "대장간", "무기", "방어구")) {
                 return GLYPH_ANVIL;
             }
             if (store || has(n, "merchant", "trader", "quartermaster", "shop", "store", "vendor",
-                    "wonders of thedas", "mercader", "mercante", "comerciante", "intendente")) {
+                    "wonders of thedas", "mercader", "mercante", "comerciante", "intendente",
+                    "상인", "상점", "병참", "보급")) {
                 return GLYPH_MONEYBAG;
             }
             if (has(n, "infirmary", "healer", "herbal", "apothecar", "enfermer", "infermer",
-                    "curander", "guaritor")) {
+                    "curander", "guaritor", "치료", "약초", "의무")) {
                 return GLYPH_CROSS;
             }
-            if (has(n, "kennel", "mabari", "hound", "perrera", "canil")) {
+            if (has(n, "kennel", "mabari", "hound", "perrera", "canil", "사육장", "마바리")) {
                 return GLYPH_PAW;
             }
-            if (word(n, "tent", "tents", "tenda") || has(n, "pavilion", "pabell")) {
+            if (word(n, "tent", "tents", "tenda") || has(n, "pavilion", "pabell", "천막", "막사")) {
                 return GLYPH_TENT;
             }
-            if (has(n, "fire", "hearth", "fuego", "fuoco", "hoguera", "falò")) {
+            if (has(n, "fire", "hearth", "fuego", "fuoco", "hoguera", "falò", "모닥불", "화로")) {
                 return GLYPH_FLAME;
             }
             if (has(n, "chantry", "chapel", "church", "temple", "shrine", "capilla", "iglesia",
-                    "chiesa", "cappella", "santuario")) {
+                    "chiesa", "cappella", "santuario", "챈트리", "예배당", "교회", "신전", "성소")) {
                 return GLYPH_SUN;
             }
-            if (has(n, "tavern", "taberna", "posada", "taverna", "locanda")
+            if (has(n, "tavern", "taberna", "posada", "taverna", "locanda", "여관", "선술집", "주점")
                     || word(n, "inn", "pub")) {
                 return GLYPH_MUG;
             }
@@ -1742,7 +1867,7 @@ final class DeckView extends LinearLayout {
                             panX += x - lastX;
                             panY += y - lastY;
                             clampPan();
-                            invalidate();
+                            invalidateThrottled();
                         }
                         lastX = x;
                         lastY = y;
@@ -1794,9 +1919,10 @@ final class DeckView extends LinearLayout {
 
         @Override
         protected void onDraw(Canvas canvas) {
+            lastDrawUptimeMs = android.os.SystemClock.uptimeMillis();
             drawn.clear();
             if (points.isEmpty()) {
-                canvas.drawText("The area's markers appear here as the game shows them.",
+                canvas.drawText("게임에서 지역 정보가 불러와지면 지도가 표시됩니다.",
                         dp(12), dp(28), faint);
                 return;
             }
@@ -1898,7 +2024,10 @@ final class DeckView extends LinearLayout {
                 }
             }
             if (glide < 1f) {
-                postInvalidateOnAnimation();
+                if (!throttledInvalidatePending) {
+                    throttledInvalidatePending = true;
+                    postDelayed(runThrottledInvalidate, DECK_FRAME_INTERVAL_MS);
+                }
             }
             spread();
             for (int pass = 0; pass < 4; pass++) {
@@ -1958,8 +2087,8 @@ final class DeckView extends LinearLayout {
             }
             canvas.restore();
             outlined(canvas, zoom > 1.01f
-                    ? "Tap an icon for its name · drag to move · pinch in to see all of it"
-                    : "Tap an icon for its name, again to hide it · pinch to zoom", dp(10),
+                    ? "아이콘 탭: 이름 표시 · 드래그: 이동 · 핀치 축소: 전체 보기"
+                    : "아이콘 탭: 이름 표시/숨김 · 핀치: 확대/축소", dp(10),
                     getHeight() - dp(10), faint);
         }
 
@@ -2214,7 +2343,7 @@ final class DeckView extends LinearLayout {
                 }
                 any = true;
                 heading(orEmpty(values.get("Party.Members." + m + ".Name"))
-                        + ("0".equals(values.get(prefix + "Enabled")) ? "  (tactics off)" : ""));
+                        + ("0".equals(values.get(prefix + "Enabled")) ? "  (전술 꺼짐)" : ""));
                 for (int slot : slots) {
                     String s = prefix + "TacticsList." + slot + ".";
                     String item = orEmpty(values.get(s + "ItemName"));
@@ -2223,7 +2352,7 @@ final class DeckView extends LinearLayout {
                     if ("0".equals(values.get(s + "Condition"))
                             && "0".equals(values.get(s + "Command"))
                             && "0".equals(values.get(s + "Target"))) {
-                        line((slot + 1) + ". (empty)", 13, FAINT);
+                        line((slot + 1) + ". (비어 있음)", 13, FAINT);
                         continue;
                     }
                     String target = named(values, s + "Target");
@@ -2234,12 +2363,12 @@ final class DeckView extends LinearLayout {
                         command += ": " + ability;
                     }
                     line(String.format(Locale.ROOT, "%d. %s%s: %s → %s%s", slot + 1,
-                            "0".equals(values.get(s + "Enabled")) ? "(off) " : "", target,
+                            "0".equals(values.get(s + "Enabled")) ? "(꺼짐) " : "", target,
                             condition, command, item.isEmpty() ? "" : " - " + item), 13, TEXT);
                 }
             }
             if (!any) {
-                note("Each companion's tactics appear here once the game has read them.");
+                note("게임에서 동료의 전술을 불러오면 여기에 표시됩니다.");
             }
         }
     }
@@ -2313,11 +2442,11 @@ final class DeckView extends LinearLayout {
                     } else {
                         texts.put(fold, text);
                     }
-                    parchment(text.isEmpty() ? "Reading the journal…" : text, 0);
+                    parchment(text.isEmpty() ? "코덱스를 불러오는 중…" : text, 0);
                 }
             }
             List<Integer> conversations = indices(values, "Journal.Conversations.");
-            if (!conversations.isEmpty() && foldBar("Conversations", "codex:conversations")) {
+            if (!conversations.isEmpty() && foldBar("대화 기록", "codex:conversations")) {
                 for (int c : conversations) {
                     String prefix = "Journal.Conversations." + c + ".ConversationLines.";
                     for (int l : indices(values, prefix)) {
@@ -2328,14 +2457,14 @@ final class DeckView extends LinearLayout {
                         if (said.isEmpty()) {
                             continue;
                         }
-                        String who = "1".equals(values.get(p + "Player")) ? "You"
+                        String who = "1".equals(values.get(p + "Player")) ? "나"
                                 : orEmpty(values.get(p + "SpeakerText"));
                         line((who.isEmpty() ? "" : who + ": ") + said, 13, TEXT);
                     }
                 }
             }
             if (!any && conversations.isEmpty()) {
-                note("The codex's entries appear here as they are found.");
+                note("발견한 코덱스 항목이 여기에 표시됩니다.");
             }
         }
     }
@@ -2392,7 +2521,7 @@ final class DeckView extends LinearLayout {
             String details = orEmpty(values.get(path + "Details"));
             String text = details.isEmpty() ? description
                     : description.isEmpty() ? details : details + "\n\n" + description;
-            parchment(text.isEmpty() ? "Reading the item…" : text, 0);
+            parchment(text.isEmpty() ? "아이템 정보를 불러오는 중…" : text, 0);
             int slots = (int) number(values.get(path + "EquippableSlots"));
             int ability = (int) number(values.get(path + "AbilityID"));
             int id = (int) number(values.get(path + "ID"));
@@ -2402,33 +2531,33 @@ final class DeckView extends LinearLayout {
             if (wearer != null) {
                 // The game's commands act for the character it has selected.
                 if (id != 0 && "1".equals(values.get(path + "Irremovable"))) {
-                    line("This cannot be taken off.", 13, FAINT);
+                    line("해제할 수 없는 아이템입니다.", 13, FAINT);
                 } else if (id != 0 && !wearer.equals(who)) {
-                    line("Select " + wearer + " in the game to take this off.", 13, FAINT);
+                    line("해제하려면 게임에서 " + wearer + " 캐릭터를 선택하세요.", 13, FAINT);
                 } else if (id != 0) {
-                    itemButton("Unequip from " + wearer, mayChange, DeckSource.ITEM_UNEQUIP, id,
+                    itemButton(wearer + " 장착 해제", mayChange, DeckSource.ITEM_UNEQUIP, id,
                             ability);
                     if (!mayChange) {
-                        line("Equipment cannot be changed just now.", 13, FAINT);
+                        line("지금은 장비를 변경할 수 없습니다.", 13, FAINT);
                     }
                 }
             } else if (id != 0 && slots != 0) {
                 // The game's own question (warden_deck.cc's CreatureCanUse): no button for
                 // what its inventory would not let be equipped either.
-                itemButton("Equip" + (who.isEmpty() ? "" : " on " + who), mayChange && canUse,
+                itemButton(who.isEmpty() ? "장착" : who + "에게 장착", mayChange && canUse,
                         DeckSource.ITEM_EQUIP, id, ability);
                 if (!canUse) {
-                    line((who.isEmpty() ? "The selected character" : who)
-                            + " cannot use this.", 13, FAINT);
+                    line((who.isEmpty() ? "선택한 캐릭터" : who)
+                            + "는 사용할 수 없습니다.", 13, FAINT);
                 } else if (!mayChange) {
-                    line("Equipment cannot be changed just now.", 13, FAINT);
+                    line("지금은 장비를 변경할 수 없습니다.", 13, FAINT);
                 }
             } else if (id != 0 && ability > 0 && ability != NO_ITEM_ABILITY) {
-                itemButton("Use" + (who.isEmpty() ? "" : " on " + who), canUse,
+                itemButton(who.isEmpty() ? "사용" : who + "에게 사용", canUse,
                         DeckSource.ITEM_USE, id, ability);
                 if (!canUse) {
-                    line((who.isEmpty() ? "The selected character" : who)
-                            + " cannot use this.", 13, FAINT);
+                    line((who.isEmpty() ? "선택한 캐릭터" : who)
+                            + "는 사용할 수 없습니다.", 13, FAINT);
                 }
             }
             if (!lastAnswer.isEmpty()) {
@@ -2474,7 +2603,7 @@ final class DeckView extends LinearLayout {
                 money.add(coin.getValue());
             }
             if (!money.isEmpty()) {
-                line("Purse: " + TextUtils.join(" · ", money), 14, BRASS);
+                line("소지금: " + TextUtils.join(" · ", money), 14, BRASS);
             }
             for (int m : indices(values, "Party.Members.")) {
                 String prefix = "Party.Members." + m + ".Equipment.";
@@ -2491,9 +2620,9 @@ final class DeckView extends LinearLayout {
                 }
             }
             List<Integer> items = indices(values, "Party.Backpack.");
-            heading("Backpack" + (items.isEmpty() ? "" : "  (" + items.size() + ")"));
+            heading("가방" + (items.isEmpty() ? "" : "  (" + items.size() + ")"));
             if (items.isEmpty()) {
-                line("Empty, or not read yet.", 13, FAINT);
+                line("비어 있거나 아직 불러오지 않았습니다.", 13, FAINT);
             }
             for (int item : items) {
                 item(values, "Party.Backpack." + item + ".", null);
@@ -2635,11 +2764,11 @@ final class DeckView extends LinearLayout {
             low = figure(PARCHMENT);
             power = figure(PARCHMENT);
             totalLabel = text(12, FAINT);
-            numbers.addView(labelled(fps, text(12, FAINT), "native fps"), cell());
-            numbers.addView(labelled(total, totalLabel, "total fps"), cell());
-            numbers.addView(labelled(frameTime, text(12, FAINT), "frame time"), cell());
-            numbers.addView(labelled(low, text(12, FAINT), "1% low fps"), cell());
-            numbers.addView(labelled(power, text(12, FAINT), "power drawn"), cell());
+            numbers.addView(labelled(fps, text(12, FAINT), "게임 FPS"), cell());
+            numbers.addView(labelled(total, totalLabel, "출력 FPS"), cell());
+            numbers.addView(labelled(frameTime, text(12, FAINT), "프레임 시간"), cell());
+            numbers.addView(labelled(low, text(12, FAINT), "하위 1% FPS"), cell());
+            numbers.addView(labelled(power, text(12, FAINT), "소비 전력"), cell());
             column.addView(numbers);
             pipeline = text(14, PARCHMENT);
             pipeline.setPadding(0, dp(8), 0, 0);
@@ -2683,22 +2812,22 @@ final class DeckView extends LinearLayout {
         void update(Map<String, String> values, long[] frames) {
             stats.update(context, frames);
             stats.render(values);
-            fps.setText(PerfStats.rate(stats.gameFps));
+            setTextIfChanged(fps, PerfStats.rate(stats.gameFps));
             // The screen's rate: the game's frames and the generated ones between them.
-            total.setText(PerfStats.rate(stats.screenFps));
-            totalLabel.setText(stats.generating() ? "total, frame gen" : "total fps");
-            frameTime.setText(stats.frameTime());
-            low.setText(stats.low());
-            power.setText(stats.power());
+            setTextIfChanged(total, PerfStats.rate(stats.screenFps));
+            setTextIfChanged(totalLabel, stats.generating() ? "출력 (프레임 생성)" : "출력 FPS");
+            setTextIfChanged(frameTime, stats.frameTime());
+            setTextIfChanged(low, stats.low());
+            setTextIfChanged(power, stats.power());
             power.setTextSize(TypedValue.COMPLEX_UNIT_SP, stats.charging ? 14 : 24);
-            pipeline.setText(stats.pipeline());
-            sizes.setText(stats.sizes());
-            screen.setText(String.format(Locale.ROOT,
-                    "The slowest of the game's last %d frames %s.", stats.intervals.length,
+            setTextIfChanged(pipeline, stats.pipeline());
+            setTextIfChanged(sizes, stats.sizes());
+            setTextIfChanged(screen, String.format(Locale.ROOT,
+                    "최근 %d프레임 중 최대 지연: %s", stats.intervals.length,
                     stats.slowestMs == PerfStats.NONE ? "–"
                             : String.format(Locale.ROOT, "%.1f ms", stats.slowestMs)));
             graph.set(stats.intervals);
-            detail.setText(stats.device());
+            setTextIfChanged(detail, stats.device());
         }
     }
 
@@ -2709,6 +2838,7 @@ final class DeckView extends LinearLayout {
         private final Paint mark = new Paint();
         private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
         private long[] intervals = new long[0];
+        private long lastDrawUptimeMs;
 
         FrameGraph(Context context) {
             super(context);
@@ -2723,8 +2853,15 @@ final class DeckView extends LinearLayout {
         }
 
         void set(long[] intervals) {
+            if (java.util.Arrays.equals(this.intervals, intervals)) {
+                return;
+            }
             this.intervals = intervals;
-            invalidate();
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastDrawUptimeMs >= DECK_FRAME_INTERVAL_MS) {
+                lastDrawUptimeMs = now;
+                invalidate();
+            }
         }
 
         @Override

@@ -689,6 +689,8 @@ final class Options {
             case "vulkan-driver":
             case "vulkan-driver-import":
             case "vulkan-driver-remove":
+            case "float-controls":
+            case "async-shaders":
                 return TAB_VISUAL;
             default:
                 return TAB_GAME;

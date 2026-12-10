@@ -39,6 +39,8 @@ import java.util.Map;
 final class Deck {
 
     private static final String TAG = "Warden";
+    private static final long PULL_MS = 200;
+    private static final int FACE_POLL_EVERY = 10;
 
     private Presentation presentation;
     private HandlerThread pullThread;
@@ -119,6 +121,8 @@ final class Deck {
         // The deck in the window: plain first, then again with the game's typefaces and HUD
         // art (PLAN 8.4, as DeckActivity does), its taps wired each time.
         final DeckView[] current = new DeckView[1];
+        final java.util.concurrent.atomic.AtomicBoolean forceUpdate =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
         java.util.function.Function<DeckView, DeckView> wire = view -> {
             // PLAN 8.8: a quickbar tap, off the UI thread; the answer back on it.
             view.setQuickbar(slot -> pull.post(() -> {
@@ -136,10 +140,13 @@ final class Deck {
             }
             current[0] = view;
             shown.setContentView(view);
+            DeckView.applyFrameRateHint(shown.getWindow(), view);
+            forceUpdate.set(true);
             return view;
         };
         wire.apply(new DeckView(presentation.getContext(), showData));
         presentation.show();
+        DeckView.applyFrameRateHint(shown.getWindow(), current[0]);
         new Thread(() -> {
             DeckFonts fonts = DeckFonts.load(activity);
             DeckArt art = DeckArt.load(activity);
@@ -152,6 +159,10 @@ final class Deck {
             }
         }, "deck-art").start();
         pull.post(new Runnable() {
+            private String lastSnapshot;
+            private boolean lastPerf;
+            private boolean hasPushedOnce;
+
             @Override
             public void run() {
                 if (presentation != shown) {
@@ -163,24 +174,37 @@ final class Deck {
                     pull.postDelayed(this, 500);
                     return;
                 }
-                source.watch(current[0].watches());
-                final Map<String, String> values = DeckSource.parse(source.snapshot());
-                final long[] frames = source.frames();
+                DeckView view = current[0];
+                if (view != null) {
+                    source.watch(view.watches());
+                }
+                final boolean needsFrames = view != null && view.needsFrames();
+                final String snapshot = source.snapshot();
+                final long[] frames = needsFrames ? source.frames() : null;
                 final boolean perf = "on".equals(
                         Options.read(filesDir, Options.byFile("perf")));
-                ui.post(() -> {
-                    if (presentation != shown) {
-                        return;
-                    }
-                    try {
-                        current[0].setPerfVisible(perf);
-                        current[0].update(values, frames, true);
-                    } catch (RuntimeException e) {
-                        Log.e(TAG, "deck: update failed - closing", e);
-                        close();
-                    }
-                });
-                if (pulls++ % 5 == 0) {
+                boolean changed = forceUpdate.getAndSet(false) || !hasPushedOnce || needsFrames
+                        || perf != lastPerf
+                        || (snapshot == null ? lastSnapshot != null : !snapshot.equals(lastSnapshot));
+                if (changed) {
+                    hasPushedOnce = true;
+                    lastSnapshot = snapshot;
+                    lastPerf = perf;
+                    final Map<String, String> values = DeckSource.parse(snapshot);
+                    ui.post(() -> {
+                        if (presentation != shown) {
+                            return;
+                        }
+                        try {
+                            current[0].setPerfVisible(perf);
+                            current[0].update(values, frames, true);
+                        } catch (RuntimeException e) {
+                            Log.e(TAG, "deck: update failed - closing", e);
+                            close();
+                        }
+                    });
+                }
+                if (pulls++ % FACE_POLL_EVERY == 0) {
                     faces.poll(new DeckFaces.Fetch() {
                         @Override
                         public int[] generations() {
@@ -198,7 +222,7 @@ final class Deck {
                         }
                     }));
                 }
-                pull.postDelayed(this, 100);
+                pull.postDelayed(this, PULL_MS);
             }
 
             private final DeckFaces faces = new DeckFaces();
@@ -321,6 +345,7 @@ final class Deck {
             Display shownOn = presentation.getDisplay();
             if (shownOn != null && shownOn.isValid() && shownOn.getState() == Display.STATE_ON) {
                 presentation.show();
+                DeckView.applyFrameRateHint(presentation.getWindow(), null);
                 Log.i(TAG, "deck: back with the game");
                 return;
             }

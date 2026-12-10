@@ -117,17 +117,20 @@ jobs:
           (ppc_dir / "ppc_recomp_shared.h").write_text("\n".join(shared_lines) + "\n", encoding="utf-8")
           PY
 
-      - name: Generate release signing keystore
+      - name: Decode fixed release signing keystore
+        env:
+          RECOMP_KEYSTORE_B64: ${{ secrets.RECOMP_KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore "${RUNNER_TEMP}/dao-duo.jks" \
-            -storepass android -keypass android \
-            -alias daoduo -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=DAO Duo Opt,O=Local,C=KR"
+          if [ -z "${RECOMP_KEYSTORE_B64}" ]; then
+            echo "ERROR: RECOMP_KEYSTORE_B64 secret is missing" >&2
+            exit 1
+          fi
+          printf '%s' "${RECOMP_KEYSTORE_B64}" | tr -d '\r\n' | base64 -d > "${RUNNER_TEMP}/recomp-release.p12"
+          keytool -list -keystore "${RUNNER_TEMP}/recomp-release.p12" -storetype PKCS12 -storepass android -alias recomp >/dev/null
           cat > "${RUNNER_TEMP}/dao-release.properties" <<EOF
-          storeFile=dao-duo.jks
+          storeFile=recomp-release.p12
           storePassword=android
-          keyAlias=daoduo
+          keyAlias=recomp
           keyPassword=android
           EOF
 
