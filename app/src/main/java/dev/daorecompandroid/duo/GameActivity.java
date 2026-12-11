@@ -106,6 +106,7 @@ public final class GameActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        BundledContentInstaller.installIfPresent(this);
         // PLAN 10.7: how the last session ended, for the launch screen, and this one's tag.
         lastExit = LastExit.check(this);
         LastExit.mark(this, "pre-launch");
