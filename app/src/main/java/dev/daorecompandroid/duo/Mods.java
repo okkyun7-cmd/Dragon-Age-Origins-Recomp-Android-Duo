@@ -269,6 +269,10 @@ final class Mods {
     /** A file the 360 version cannot read: a PC GFF, a .dds, a PC archive. */
     static boolean isPcFile(File file) {
         String name = file.getName().toLowerCase(Locale.ROOT);
+        // Korean localization runtime font archive uses ERF V2.0 (UTF-16 header) which the 360 engine reads directly.
+        if ("ko_at_runtime.erf".equals(name)) {
+            return false;
+        }
         if (name.endsWith(".dds") || name.endsWith(".dazip")) {
             return true;
         }
