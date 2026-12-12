@@ -800,6 +800,14 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
     }
     fclose(file);
   }
+  // Duo opt: When fast shader math or implicit LOD is enabled, also skip per-fetch Xenos
+  // texel snapping (~3 ms on Adreno 740 / ~4-5 ms on Adreno 722 @ 796 MHz) and post-fetch
+  // 16-bit rounding (6 vec4 ALU ops per texture fetch).
+  if (getenv("DAO_HACK_NO_MUL_ZERO") || getenv("DAO_HACK_IMPLICIT_LOD")) {
+    setenv("DAO_HACK_NO_SNAP", "1", 0);
+    setenv("DAO_HACK_NO_INTEGER_SCALE", "1", 0);
+    XELOGI("GPU: Duo fast texture fetch on (no-snap + no-integer-scale)");
+  }
   for (const char* hack : {"rt-readback", "no-sparse", "vk-validation", "resolve-readback",
                            "no-cull", "no-depth-test", "depth-always", "msaa-2x-as-4x",
                            "ps-red", "no-a0", "no-nmin", "vs-probe", "skip-vs",
@@ -1004,12 +1012,22 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
   // turns it off. kPipelineStorageVersion is part of the path: bump it when the shader
   // translation's modification bits change meaning, or stored pipelines would be made
   // again with the old meaning.
-  constexpr uint32_t kPipelineStorageVersion = 1;
+  constexpr uint32_t kPipelineStorageVersion = 2;
   if (!std::filesystem::exists(std::filesystem::path(capture_dir) /
                                "hack-no-pipeline-storage")) {
+    // Duo opt: include active shader-translation flags in the cache directory key so
+    // toggling shader options or upgrading builds never serves stale VkPipelineCache binaries.
+    uint32_t shader_flags = 0;
+    if (getenv("DAO_HACK_NO_MUL_ZERO")) shader_flags |= 1u << 0;
+    if (getenv("DAO_HACK_NO_FLOAT_CONTROLS")) shader_flags |= 1u << 1;
+    if (getenv("DAO_HACK_NO_SAMPLE_MASK")) shader_flags |= 1u << 2;
+    if (getenv("DAO_HACK_IMPLICIT_LOD")) shader_flags |= 1u << 3;
+    if (getenv("DAO_HACK_NO_NMIN")) shader_flags |= 1u << 4;
+    if (getenv("DAO_HACK_NO_SNAP")) shader_flags |= 1u << 5;
+    if (getenv("DAO_HACK_NO_INTEGER_SCALE")) shader_flags |= 1u << 6;
     const std::filesystem::path cache_root =
         std::filesystem::path(capture_dir) /
-        fmt::format("pipeline-storage-v{}", kPipelineStorageVersion);
+        fmt::format("pipeline-storage-v{}-{:x}", kPipelineStorageVersion, shader_flags);
     g_graphics->InitializeShaderStorage(cache_root, xe::dao_host::TitleId(), false);
     XELOGI("GPU: shader and pipeline storage at {}", cache_root.string());
   }

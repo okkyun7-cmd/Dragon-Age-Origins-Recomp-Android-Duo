@@ -1916,13 +1916,39 @@ void WardenUpscaler::Impl::GetDisplaySize(uint32_t render_width, uint32_t render
   }
   // The largest area with the game's 16:9 that the panel shows: 1920x1080 on the Thor -
   // or its 4:3 (PLAN 9.22, Aspect ratio): 1440x1080 there, 1280x960 on such a screen.
-  const uint32_t across = warden::VideoFourByThree() ? 4 : 16;
-  const uint32_t down = warden::VideoFourByThree() ? 3 : 9;
+  const bool four_by_three = warden::VideoFourByThree();
+  const uint32_t across = four_by_three ? 4 : 16;
+  const uint32_t down = four_by_three ? 3 : 9;
   uint32_t width = surface_width;
   uint32_t height = uint32_t(uint64_t(width) * down / across);
   if (height > surface_height) {
     height = surface_height;
     width = uint32_t(uint64_t(height) * across / down);
+  }
+  // Duo opt: Cap FSR 3.1 temporal reconstruction output to 1440x810 (16:9) / 1080x810 (4:3)
+  // so Adreno 722 @ 796 MHz saves ~44% of FSR 3.1 accumulate/RCAS/composite pixel work
+  // (~5-7 ms/frame), while Xenia's hardware presenter cleanly upscales 810p -> 1080p (~0.5 ms).
+  // Optional override via files/fsr3-output ("native", "1600x900", "1440x810", "1280x720").
+  static const uint32_t cap_height = []() -> uint32_t {
+    const std::string word = SettingWord("fsr3-output");
+    if (word == "native" || word == "1920x1080" || word == "1080") {
+      return 0;
+    }
+    if (word == "1600x900" || word == "900") {
+      return 900;
+    }
+    if (word == "1280x720" || word == "720") {
+      return 720;
+    }
+    return 810;
+  }();
+  if (cap_height && height > cap_height) {
+    const uint32_t capped_width = uint32_t(uint64_t(cap_height) * across / down) & ~uint32_t(1);
+    const uint32_t capped_height = cap_height & ~uint32_t(1);
+    if (capped_width > render_width && capped_height > render_height) {
+      width = capped_width;
+      height = capped_height;
+    }
   }
   // No downscaling: below the render size the upscaler would only anti-alias.
   if (width > render_width && height > render_height) {
