@@ -63,12 +63,32 @@ struct CriticalSections {
   std::unordered_map<uint32_t, std::unique_ptr<std::recursive_mutex>> locks;
 
   std::recursive_mutex& For(uint32_t guest_pointer) {
-    std::lock_guard<std::mutex> lock(table_mutex);
-    auto& slot = locks[guest_pointer];
-    if (!slot) {
-      slot = std::make_unique<std::recursive_mutex>();
+    // Entries are never erased for the life of the process, so each recursive_mutex*
+    // is immortal. A small direct-mapped thread_local cache avoids acquiring the global
+    // table_mutex on nearly every RtlEnterCriticalSection / RtlLeaveCriticalSection.
+    struct CacheEntry {
+      uint32_t key = 0;
+      std::recursive_mutex* mtx = nullptr;
+    };
+    static constexpr uint32_t kCacheSize = 32;
+    thread_local CacheEntry t_cache[kCacheSize];
+    const uint32_t idx = ((guest_pointer >> 4) ^ (guest_pointer >> 12)) & (kCacheSize - 1);
+    CacheEntry& cached = t_cache[idx];
+    if (__builtin_expect(cached.key == guest_pointer && cached.mtx != nullptr, 1)) {
+      return *cached.mtx;
     }
-    return *slot;
+    std::recursive_mutex* resolved = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(table_mutex);
+      auto& slot = locks[guest_pointer];
+      if (!slot) {
+        slot = std::make_unique<std::recursive_mutex>();
+      }
+      resolved = slot.get();
+    }
+    cached.key = guest_pointer;
+    cached.mtx = resolved;
+    return *resolved;
   }
 };
 

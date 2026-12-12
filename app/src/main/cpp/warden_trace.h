@@ -17,6 +17,11 @@ extern "C" void warden_guest_trace_detail(uint32_t detail);
 
 namespace warden {
 
+// Initializes the cached guest-trace flag once during startup so the per-function
+// prologue check requires no function-local static guard (no ARM64 ldarb barrier).
+void InitGuestTrace();
+bool GuestTraceEnabled();
+
 // The name the periodic `guest threads` report uses for the calling thread.
 void SetGuestTraceThreadName(const std::string& name);
 

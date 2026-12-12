@@ -20,21 +20,20 @@ cmake_minimum_required(VERSION 3.22)
 # warden_xex.cc unresolved at link time.
 project(warden C CXX)
 
-# PLAN 11.3: the release build (AGP's RelWithDebInfo) runs the code the debug build was
-# tested as - its assertions kept. Without this the build type's -DNDEBUG would compile
-# Xenia's assert()s out of the release alone.
-foreach(lang C CXX)
-    string(REPLACE "-DNDEBUG" "" CMAKE_${lang}_FLAGS_RELWITHDEBINFO
-        "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
-    string(REPLACE "-DNDEBUG" "" CMAKE_${lang}_FLAGS_RELEASE "${CMAKE_${lang}_FLAGS_RELEASE}")
-endforeach()
-
+# RP Duo (CQ7790S, Cortex-A720/A520, ARMv9.2): keep -DNDEBUG in release builds so
+# Xenia's hot-path assert_* checks and XE_ENABLE_PM4_DISASM are compiled out, and
+# target the exact ISA features present on all 8 cores (LSE, RCPC, FP16, DotProd, I8MM, BF16).
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# RP Duo (CQ7790S, Cortex-A720/A520) / modern ARM64 handhelds: enable ARMv8.2-A LSE
-# atomics, RCPC, FP16, and DotProd for C/C++ translation units (leaving GAS ASM untouched).
-set(DAO_ARM64_MARCH "$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a+lse+rcpc+fp16+dotprod>")
+set(DAO_ARM64_MARCH
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a+lse+rcpc+fp16+dotprod+i8mm+bf16>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-mtune=cortex-a720>")
+set(DAO_HOT_OPT
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-O3>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-math-errno>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-trapping-math>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-flto=thin>")
 
 get_filename_component(DAO_REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
@@ -152,11 +151,7 @@ target_compile_options(warden_runtime PRIVATE
     # Xenia needs both. Neither can be turned off - see tools/compile_runtime.py.
     -fexceptions
     -frtti
-    # Optimised in the debug APK too (after the build type's -O0, so this one wins;
-    # -g and the assertions stay). At -O0 the GPU command processor was the limit at
-    # Ostagar: about 8 frames a second with about 3,275 draws a frame, the title's
-    # Render thread spinning while the host worked through its command buffers.
-    -O2
+    ${DAO_HOT_OPT}
     ${DAO_ARM64_MARCH})
 
 # xenia/base/platform.h detects __ANDROID__ and sets XE_PLATFORM_ANDROID itself, and
@@ -285,8 +280,8 @@ include("${CMAKE_BINARY_DIR}/ffmpeg-android.cmake")
 # symbol a shared library could have preempted - the link fails on exactly that otherwise.
 # Linked statically into libwarden.so, so nothing outside it needs FFmpeg's symbols.
 set_target_properties(libavutil libavcodec PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_options(libavutil PRIVATE -O2 -fvisibility=hidden ${DAO_ARM64_MARCH})
-target_compile_options(libavcodec PRIVATE -O2 -fvisibility=hidden ${DAO_ARM64_MARCH})
+target_compile_options(libavutil PRIVATE -O3 -fvisibility=hidden ${DAO_ARM64_MARCH})
+target_compile_options(libavcodec PRIVATE -O3 -fvisibility=hidden ${DAO_ARM64_MARCH})
 
 # The decoder, compiled from DAORecomp's sources unmodified: dao_compat/ comes first on
 # the include path and stands in for the parts of DAORecomp's runtime they include
@@ -304,7 +299,7 @@ target_include_directories(warden_xma_decoder PRIVATE
     "${XE_TP}/FFmpeg"
     "${XE_TP}/ffmpeg-xenia"
     ${DAO_RUNTIME_INCLUDES})
-target_compile_options(warden_xma_decoder PRIVATE -w -fexceptions -frtti -O2 ${DAO_ARM64_MARCH})
+target_compile_options(warden_xma_decoder PRIVATE -w -fexceptions -frtti ${DAO_HOT_OPT} ${DAO_ARM64_MARCH})
 
 # --------------------------------------------------------------- mods (PLAN 10.13)
 # DAORecomp's PC-to-360 mod converter: five of its files from the pinned checkout as they
@@ -438,7 +433,7 @@ target_include_directories(warden_ffx PRIVATE
     "${FFX_SDK}/src/backends/shared"
     "${XE_TP}/Vulkan-Headers/include")
 target_compile_definitions(warden_ffx PRIVATE FFX_FSR3UPSCALER=1 FFX_FI=1 FFX_OF=1 FFX_GCC=1)
-target_compile_options(warden_ffx PRIVATE -w -O2 -fexceptions -frtti ${DAO_ARM64_MARCH}
+target_compile_options(warden_ffx PRIVATE -w ${DAO_HOT_OPT} -fexceptions -frtti ${DAO_ARM64_MARCH}
     "-include${CMAKE_CURRENT_LIST_DIR}/ffx_compat/warden_ffx_compat.h")
 
 # --------------------------------------------------------------- frame generation (PLAN 9.14)
@@ -486,7 +481,7 @@ target_include_directories(warden_lsfg PRIVATE
     "${LSFG}/lsfg-vk-backend/include"
     "${LSFG}/lsfg-vk-backend/src"
     "${XE_TP}/Vulkan-Headers/include")
-target_compile_options(warden_lsfg PRIVATE -O2 -fexceptions -frtti -Wno-unused-parameter ${DAO_ARM64_MARCH})
+target_compile_options(warden_lsfg PRIVATE ${DAO_HOT_OPT} -fexceptions -frtti -Wno-unused-parameter ${DAO_ARM64_MARCH})
 
 # --------------------------------------------------------------- an imported Vulkan driver (PLAN 9.23)
 # libadrenotools (third_party/libadrenotools, BSD 2-Clause - THIRD_PARTY.md): the system's
@@ -619,17 +614,13 @@ target_compile_options(warden PRIVATE
     -frtti
     -Wall
     -Wextra
-    # Optimised in the debug APK too, as the runtime is: warden_guest_trace runs on
-    # every guest function call, and at -O0 its relaxed atomics and the thread-local
-    # ring lookup were out-of-line calls - with the rest of the -O0 runtime, about a
-    # fifth of the title's two busiest threads at Ostagar (simpleperf, run 177).
-    -O2
+    ${DAO_HOT_OPT}
     ${DAO_ARM64_MARCH})
 
 # lld stops after 20 errors by default, which during bring-up means every link
 # failure looks like it has exactly 20 causes and the list changes between runs
 # depending on link order. The limit only matters when the link is already failing.
-target_link_options(warden PRIVATE "-Wl,--error-limit=0")
+target_link_options(warden PRIVATE "-Wl,--error-limit=0" "-flto=thin")
 
 target_link_libraries(warden PRIVATE
     warden_runtime

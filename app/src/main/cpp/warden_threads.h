@@ -15,6 +15,7 @@ void NameCurrentGuestThread(std::string_view name);
 // for the title's main thread. For logs: Xenia's logger writes from its own thread, so
 // logcat's tid never says who called.
 std::string CurrentGuestThreadName();
+const char* CurrentGuestThreadNameCStr();
 
 // The signals and blocking waits since the last call, one line each, for the report.
 void RecentSyncReport(std::string& out);

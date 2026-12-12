@@ -43,6 +43,7 @@
 #include <thread>
 #include <vector>
 
+#include "warden_affinity.h"
 #include "warden_deck.h"
 #include "warden_frame_pacing.h"
 #include "warden_frame_rate.h"
@@ -203,7 +204,7 @@ struct Kick {
   uint32_t value = 0;
   bool polled = false;
   int64_t time_us = 0;
-  std::string thread;
+  char thread[24] = {};
 };
 std::mutex g_kicks_mutex;
 std::array<Kick, 16> g_kicks;
@@ -380,6 +381,9 @@ void ProbeMemory() {
 // whole ring again. So only a value still unhooked a poll later, and not behind the
 // hooked one, is a kick.
 void WritePointerPoller() {
+  // Background 1 kHz safety poller: pin to efficiency cores so its wakeups never
+  // preempt Eclipse::Update, DragonAge::Render, or GPU Commands.
+  Affinity::Get().PinCurrentThreadToEfficiency();
   uint32_t seen = UINT32_MAX;  // an unhooked value from the previous poll
   for (;;) {
     // At 20 Hz while the guest is suspended (warden_suspend.cc): its threads are held,
@@ -419,6 +423,7 @@ void WritePointerPoller() {
 }
 
 void StatusLoop() {
+  Affinity::Get().PinCurrentThreadToEfficiency();
   unsigned ticks = 0;
   for (;;) {
     std::this_thread::sleep_for(std::chrono::seconds(5));
@@ -1438,7 +1443,8 @@ void WriteRegister(uint32_t address, uint32_t value) {
       kick.value = value;
       kick.polled = t_polling;
       kick.time_us = NowMicroseconds();
-      kick.thread = t_polling ? std::string("poller") : CurrentGuestThreadName();
+      std::snprintf(kick.thread, sizeof(kick.thread), "%s",
+                    t_polling ? "poller" : CurrentGuestThreadNameCStr());
     }
     const uint32_t previous = g_last_write_pointer.exchange(value);
     const uint32_t kicks = g_write_pointer_kicks.fetch_add(1) + 1;

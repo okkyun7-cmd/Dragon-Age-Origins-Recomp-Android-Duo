@@ -45,6 +45,11 @@ class KernelObject {
   // then. Guarded by the table's own lock, not the wait mutex.
   uint32_t guest_body = 0;
 
+  // Per-object wait queue (guarded by WaitMutex()) so single-object waits wake only
+  // threads waiting on this object rather than waking every sleeping guest thread.
+  std::condition_variable wait_cv;
+  uint32_t single_waiters = 0;
+
  private:
   Type type_;
 };
@@ -186,6 +191,9 @@ std::shared_ptr<KernelObject> ObjectAtGuestBody(uint32_t guest_address);
 // The one lock and wake-up for every waitable object's state.
 std::mutex& WaitMutex();
 std::condition_variable& WaitCondition();
+// Multi-object wait reference count (guarded by WaitMutex()); global WaitCondition()
+// only needs notification when at least one thread is waiting on multiple objects.
+uint32_t& MultiWaiterCount();
 // Keeps the guest body's signal state in step. Call with the wait mutex held after a
 // change.
 void NoteSignalStateChanged(const std::shared_ptr<KernelObject>& object);

@@ -37,6 +37,7 @@ void RequestCheat(const std::string& name, const std::string& value);
 #include "warden_options.h"
 #include "warden_suspend.h"
 #include "warden_thermal.h"
+#include "warden_trace.h"
 #include "warden_vulkan_loader.h"
 #include "xenia/base/logging.h"
 #include "xenia/ui/vulkan/vulkan_device.h"
@@ -262,6 +263,7 @@ bool Runtime::Startup(const std::string& data_dir) {
 
   // PLAN 11.1: Debugging Mode's log file (and the last run's kept), before logging starts.
   debug_mode::Prepare(data_dir_);
+  InitGuestTrace();
 
   // Routes XELOG* into logcat - logging.cc has an Android sink built on
   // __android_log_write. Without this, everything the runtime has to say about a

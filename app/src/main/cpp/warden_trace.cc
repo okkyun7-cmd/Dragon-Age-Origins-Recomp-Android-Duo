@@ -283,24 +283,23 @@ void ReportLoop() {
 // serves the fault and thread reports only, so it is kept for Debugging Mode, whose reports
 // are what a bug report sends, and files/guest-trace (a test switch); otherwise the entry
 // returns before touching the thread's ring.
+// Plain flag initialized once at startup (warden::InitGuestTrace) before any guest
+// thread runs. Avoiding a function-local static initializer removes the ARM64 ldarb
+// (__cxa_guard) barrier from warden_guest_trace, which libdaogame.so calls on every
+// translated guest function entry.
+bool g_trace_enabled = false;
+bool g_trace_initialized = false;
+
 bool TraceOn() {
-  static const bool on = [] {
-    if (const char* debug = std::getenv("WARDEN_DEBUG_MODE"); debug && *debug == '1') {
-      return true;
-    }
-    const char* dir = std::getenv("WARDEN_FILES_DIR");
-    if (FILE* file = dir ? std::fopen((std::string(dir) + "/guest-trace").c_str(), "r")
-                         : nullptr) {
-      std::fclose(file);
-      return true;
-    }
-    return false;
-  }();
-  return on;
+  if (__builtin_expect(g_trace_initialized, 1)) {
+    return g_trace_enabled;
+  }
+  warden::InitGuestTrace();
+  return g_trace_enabled;
 }
 
 extern "C" void warden_guest_trace(const char* function) {
-  if (!TraceOn()) {
+  if (__builtin_expect(!g_trace_enabled, 1)) {
     return;
   }
   Ring& ring = ThisRing();
@@ -310,7 +309,7 @@ extern "C" void warden_guest_trace(const char* function) {
 }
 
 extern "C" void warden_guest_trace_detail(uint32_t detail) {
-  if (!TraceOn()) {
+  if (__builtin_expect(!g_trace_enabled, 1)) {
     return;
   }
   Ring& ring = ThisRing();
@@ -319,6 +318,22 @@ extern "C" void warden_guest_trace_detail(uint32_t detail) {
 }
 
 namespace warden {
+
+void InitGuestTrace() {
+  bool on = false;
+  if (const char* debug = std::getenv("WARDEN_DEBUG_MODE"); debug && *debug == '1') {
+    on = true;
+  } else if (const char* dir = std::getenv("WARDEN_FILES_DIR")) {
+    if (FILE* file = std::fopen((std::string(dir) + "/guest-trace").c_str(), "r")) {
+      std::fclose(file);
+      on = true;
+    }
+  }
+  g_trace_enabled = on;
+  g_trace_initialized = true;
+}
+
+bool GuestTraceEnabled() { return TraceOn(); }
 
 void SetGuestTraceThreadName(const std::string& name) {
   if (!TraceOn()) {

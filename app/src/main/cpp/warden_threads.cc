@@ -131,16 +131,42 @@ Deadline DeadlineFrom(uint8_t* base, uint32_t timeout_pointer) {
   return deadline;
 }
 
-// Waits, under the wait mutex, until `ready` holds or the deadline passes. True if
-// it held.
+// Waits, under the wait mutex, on a specific condition variable until `ready` holds
+// or the deadline passes. True if it held.
 template <typename Predicate>
-bool WaitUntil(std::unique_lock<std::mutex>& lock, const Deadline& deadline,
-               Predicate ready) {
+bool WaitUntilOn(std::condition_variable& cv, std::unique_lock<std::mutex>& lock,
+                 const Deadline& deadline, Predicate ready) {
   if (deadline.forever) {
-    WaitCondition().wait(lock, ready);
+    cv.wait(lock, ready);
     return true;
   }
-  return WaitCondition().wait_until(lock, deadline.at, ready);
+  return cv.wait_until(lock, deadline.at, ready);
+}
+
+template <typename Predicate>
+bool WaitUntilMulti(std::unique_lock<std::mutex>& lock, const Deadline& deadline,
+                    Predicate ready) {
+  if (ready()) {
+    return true;
+  }
+  ++MultiWaiterCount();
+  const bool ok = WaitUntilOn(WaitCondition(), lock, deadline, ready);
+  --MultiWaiterCount();
+  return ok;
+}
+
+void NotifyWaiters(KernelObject& object, bool wake_all_single, bool has_single,
+                   bool has_multi) {
+  if (has_single) {
+    if (wake_all_single) {
+      object.wait_cv.notify_all();
+    } else {
+      object.wait_cv.notify_one();
+    }
+  }
+  if (has_multi) {
+    WaitCondition().notify_all();
+  }
 }
 
 // What a thread created by ExCreateThread does on its host thread.
@@ -156,20 +182,28 @@ void* GuestThreadMain(void* argument) {
 
   {
     std::unique_lock<std::mutex> lock(WaitMutex());
-    WaitCondition().wait(lock, [&] { return thread->suspend_count == 0; });
+    if (thread->suspend_count != 0) {
+      ++thread->single_waiters;
+      thread->wait_cv.wait(lock, [&] { return thread->suspend_count == 0; });
+      --thread->single_waiters;
+    }
   }
   const uint32_t exit_code =
       RunGuestThread(thread->name.c_str(), thread->stack_size, thread->xapi_thread_startup,
                      thread->start_address, thread->start_context, thread->guest_block,
                      thread->thread_id);
   // Returned rather than terminating - a raw thread's exit code is its return value.
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     thread->finished = true;
     thread->exit_code = exit_code;
     NoteSignalStateChanged(thread);
+    wake_single = thread->single_waiters > 0;
+    wake_multi = MultiWaiterCount() > 0;
   }
-  WaitCondition().notify_all();
+  NotifyWaiters(*thread, true, wake_single, wake_multi);
   XELOGI("guest thread {} returned with {:08X}", thread->name, exit_code);
   xe::FlushLog();
   t_thread.reset();
@@ -187,6 +221,9 @@ std::mutex g_sync_mutex;
 std::map<std::string, uint32_t> g_sync_counts;  // "kind handle body by who" -> count
 
 void RecordSync(const char* kind, uint32_t handle, uint32_t body) {
+  if (__builtin_expect(!GuestTraceEnabled(), 1)) {
+    return;
+  }
   const std::string key = fmt::format("{:8} handle {:08X} body {:08X} by {}", kind, handle, body, Who());
   std::lock_guard<std::mutex> lock(g_sync_mutex);
   ++g_sync_counts[key];
@@ -206,6 +243,9 @@ std::string DefaultThreadName(uint32_t thread_id, uint32_t start_address) {
 }  // namespace
 
 std::string CurrentGuestThreadName() { return Who(); }
+const char* CurrentGuestThreadNameCStr() {
+  return t_thread ? t_thread->name.c_str() : "boot";
+}
 
 void NameCurrentGuestThread(std::string_view name) {
   // Bionic caps thread names at 16 bytes including the terminator.
@@ -324,13 +364,17 @@ PPC_FUNC(__imp__ExTerminateThread) {
   (void)base;
   const uint32_t exit_code = ctx.r3.u32;
   if (t_thread) {
+    bool wake_single = false;
+    bool wake_multi = false;
     {
       std::lock_guard<std::mutex> lock(WaitMutex());
       t_thread->finished = true;
       t_thread->exit_code = exit_code;
       NoteSignalStateChanged(t_thread);
+      wake_single = t_thread->single_waiters > 0;
+      wake_multi = MultiWaiterCount() > 0;
     }
-    WaitCondition().notify_all();
+    NotifyWaiters(*t_thread, true, wake_single, wake_multi);
     XELOGI("ExTerminateThread: {} exits with {:08X}", t_thread->name, exit_code);
     t_thread.reset();
   } else {
@@ -348,14 +392,18 @@ PPC_FUNC(__imp__NtResumeThread) {
     return;
   }
   uint32_t previous;
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     previous = thread->suspend_count;
     if (thread->suspend_count) {
       --thread->suspend_count;
     }
+    wake_single = thread->single_waiters > 0;
+    wake_multi = MultiWaiterCount() > 0;
   }
-  WaitCondition().notify_all();
+  NotifyWaiters(*thread, true, wake_single, wake_multi);
   if (ctx.r4.u32) {
     PPC_STORE_U32(ctx.r4.u32, previous);
   }
@@ -477,27 +525,31 @@ PPC_FUNC(__imp__KeDelayExecutionThread) {
   // (sub_82AB83F0): each caller's return address sits 8 below its caller's frame,
   // and the frames chain through [r1] (RESUMING.md §7).
   {
-    static std::mutex sites_mutex;
-    static std::vector<uint64_t> sites;
-    uint32_t chain[3] = {uint32_t(ctx.lr), 0, 0};
-    uint32_t frame = ctx.r1.u32;
-    for (int level = 1; level < 3 && frame; ++level) {
-      const uint32_t caller_frame = PPC_LOAD_U32(frame);
-      if (caller_frame <= frame || caller_frame - frame > 0x100000) {
-        break;
+    static std::atomic<uint32_t> site_count{0};
+    if (__builtin_expect(site_count.load(std::memory_order_relaxed) < 48, 0)) {
+      static std::mutex sites_mutex;
+      static std::vector<uint64_t> sites;
+      uint32_t chain[3] = {uint32_t(ctx.lr), 0, 0};
+      uint32_t frame = ctx.r1.u32;
+      for (int level = 1; level < 3 && frame; ++level) {
+        const uint32_t caller_frame = PPC_LOAD_U32(frame);
+        if (caller_frame <= frame || caller_frame - frame > 0x100000) {
+          break;
+        }
+        chain[level] = PPC_LOAD_U32(caller_frame - 8);
+        frame = caller_frame;
       }
-      chain[level] = PPC_LOAD_U32(caller_frame - 8);
-      frame = caller_frame;
-    }
-    const uint64_t key = (uint64_t(chain[0]) << 32) | chain[1];
-    std::lock_guard<std::mutex> lock(sites_mutex);
-    if (sites.size() < 48 && std::find(sites.begin(), sites.end(), key) == sites.end()) {
-      sites.push_back(key);
-      XELOGI("[{}] KeDelayExecutionThread({} ticks) from {:08X} in sub_{:08X} < {:08X} in "
-             "sub_{:08X} < {:08X} in sub_{:08X}",
-             Who(), ctx.r5.u32 ? int64_t(PPC_LOAD_U64(ctx.r5.u32)) : 0, chain[0],
-             GuestFunctionContaining(chain[0]), chain[1], GuestFunctionContaining(chain[1]),
-             chain[2], GuestFunctionContaining(chain[2]));
+      const uint64_t key = (uint64_t(chain[0]) << 32) | chain[1];
+      std::lock_guard<std::mutex> lock(sites_mutex);
+      if (sites.size() < 48 && std::find(sites.begin(), sites.end(), key) == sites.end()) {
+        sites.push_back(key);
+        site_count.store(uint32_t(sites.size()), std::memory_order_relaxed);
+        XELOGI("[{}] KeDelayExecutionThread({} ticks) from {:08X} in sub_{:08X} < {:08X} in "
+               "sub_{:08X} < {:08X} in sub_{:08X}",
+               Who(), ctx.r5.u32 ? int64_t(PPC_LOAD_U64(ctx.r5.u32)) : 0, chain[0],
+               GuestFunctionContaining(chain[0]), chain[1], GuestFunctionContaining(chain[1]),
+               chain[2], GuestFunctionContaining(chain[2]));
+      }
     }
   }
   if (deadline.at <= Clock::now()) {
@@ -563,13 +615,17 @@ void SetEvent(PPCContext& ctx, uint8_t* base, bool pulse) {
   }
   RecordSync(pulse ? "pulse" : "set", ctx.r3.u32, event->guest_body);
   uint32_t previous;
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     previous = event->signalled ? 1 : 0;
     event->signalled = true;
     NoteSignalStateChanged(event);
+    wake_single = event->single_waiters > 0;
+    wake_multi = MultiWaiterCount() > 0;
   }
-  WaitCondition().notify_all();
+  NotifyWaiters(*event, event->manual_reset || pulse, wake_single, wake_multi);
   if (pulse) {
     // Everyone waiting has been woken and will see it set; nobody arriving later
     // should. Waiters re-check under the mutex, so this ordering is what makes a pulse
@@ -623,13 +679,17 @@ PPC_FUNC(__imp__KeSetEvent) {
   RecordSync("KeSet", 0, ctx.r3.u32);
   auto event = std::static_pointer_cast<GuestEvent>(object);
   uint32_t previous;
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     previous = event->signalled ? 1 : 0;
     event->signalled = true;
     NoteSignalStateChanged(event);
+    wake_single = event->single_waiters > 0;
+    wake_multi = MultiWaiterCount() > 0;
   }
-  WaitCondition().notify_all();
+  NotifyWaiters(*event, event->manual_reset, wake_single, wake_multi);
   if (WARDEN_SYNC_LOG(300)) {
     XELOGI("[{}] KeSetEvent({:08X})", Who(), ctx.r3.u32);
   }
@@ -690,6 +750,9 @@ PPC_FUNC(__imp__NtReleaseMutant) {
   RecordSync("unmutant", ctx.r3.u32, mutant->guest_body);
   uint32_t previous = 0;
   bool owned = false;
+  bool released_free = false;
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     owned = mutant->count != 0 && mutant->owner == CurrentWaiterIdentity();
@@ -697,6 +760,9 @@ PPC_FUNC(__imp__NtReleaseMutant) {
       previous = mutant->count;
       if (--mutant->count == 0) {
         mutant->owner = nullptr;
+        released_free = true;
+        wake_single = mutant->single_waiters > 0;
+        wake_multi = MultiWaiterCount() > 0;
       }
       NoteSignalStateChanged(mutant);
     }
@@ -705,7 +771,9 @@ PPC_FUNC(__imp__NtReleaseMutant) {
     ctx.r3.u64 = 0xC0000046u;  // STATUS_MUTANT_NOT_OWNED
     return;
   }
-  WaitCondition().notify_all();
+  if (released_free) {
+    NotifyWaiters(*mutant, false, wake_single, wake_multi);
+  }
   if (ctx.r4.u32) {
     PPC_STORE_U32(ctx.r4.u32, previous);
   }
@@ -724,6 +792,8 @@ PPC_FUNC(__imp__NtReleaseSemaphore) {
   RecordSync("release", ctx.r3.u32, semaphore->guest_body);
   uint32_t status = kStatusSuccess;
   int32_t previous;
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     previous = semaphore->count;
@@ -732,10 +802,12 @@ PPC_FUNC(__imp__NtReleaseSemaphore) {
     } else {
       semaphore->count += release;
       NoteSignalStateChanged(semaphore);
+      wake_single = semaphore->single_waiters > 0;
+      wake_multi = MultiWaiterCount() > 0;
     }
   }
   if (status == kStatusSuccess) {
-    WaitCondition().notify_all();
+    NotifyWaiters(*semaphore, release > 1, wake_single, wake_multi);
   }
   if (ctx.r5.u32) {
     PPC_STORE_U32(ctx.r5.u32, uint32_t(previous));
@@ -753,12 +825,18 @@ namespace {
 
 // Waits on one object. Consumes it on success.
 uint32_t WaitOne(const std::shared_ptr<KernelObject>& object, const Deadline& deadline) {
-  if (deadline.forever ||
-      deadline.at > Clock::now() + std::chrono::milliseconds(1)) {
+  if (__builtin_expect(GuestTraceEnabled(), 0) &&
+      (deadline.forever || deadline.at > Clock::now() + std::chrono::milliseconds(1))) {
     RecordSync("wait", 0, object->guest_body);
   }
   std::unique_lock<std::mutex> lock(WaitMutex());
-  const bool ready = WaitUntil(lock, deadline, [&] { return object->IsSignalled(); });
+  bool ready = object->IsSignalled();
+  if (!ready) {
+    ++object->single_waiters;
+    ready = WaitUntilOn(object->wait_cv, lock, deadline,
+                        [&] { return object->IsSignalled(); });
+    --object->single_waiters;
+  }
   if (!ready) {
     return kStatusTimeout;
   }
@@ -846,7 +924,7 @@ PPC_FUNC(__imp__NtWaitForMultipleObjectsEx) {
   const Deadline deadline = DeadlineFrom(base, ctx.r8.u32);
   std::unique_lock<std::mutex> lock(WaitMutex());
   size_t which = 0;
-  const bool ready = WaitUntil(lock, deadline, [&] {
+  const bool ready = WaitUntilMulti(lock, deadline, [&] {
     if (wait_all) {
       for (const auto& object : objects) {
         if (!object->IsSignalled()) {
@@ -971,13 +1049,19 @@ bool SetWinsockEvent(uint32_t handle, bool signalled) {
     SetWsaLastError(kWsaInvalidHandle);
     return false;
   }
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     event->signalled = signalled;
     NoteSignalStateChanged(event);
+    if (signalled) {
+      wake_single = event->single_waiters > 0;
+      wake_multi = MultiWaiterCount() > 0;
+    }
   }
   if (signalled) {
-    WaitCondition().notify_all();
+    NotifyWaiters(*event, event->manual_reset, wake_single, wake_multi);
   }
   return true;
 }
@@ -1060,7 +1144,7 @@ PPC_FUNC(__imp__NetDll_WSAWaitForMultipleEvents) {
   }
   std::unique_lock<std::mutex> lock(WaitMutex());
   size_t which = 0;
-  const bool ready = WaitUntil(lock, deadline, [&] {
+  const bool ready = WaitUntilMulti(lock, deadline, [&] {
     if (wait_all) {
       for (const auto& object : objects) {
         if (!object->IsSignalled()) {
@@ -1204,15 +1288,19 @@ PPC_FUNC(__imp__KeReleaseSemaphore) {
   auto semaphore = std::static_pointer_cast<GuestSemaphore>(object);
   const auto adjustment = int32_t(ctx.r5.u32);
   int32_t previous;
+  bool wake_single = false;
+  bool wake_multi = false;
   {
     std::lock_guard<std::mutex> lock(WaitMutex());
     previous = semaphore->count;
     if (adjustment > 0 && semaphore->count <= semaphore->limit - adjustment) {
       semaphore->count += adjustment;
       NoteSignalStateChanged(semaphore);
+      wake_single = semaphore->single_waiters > 0;
+      wake_multi = MultiWaiterCount() > 0;
     }
   }
-  WaitCondition().notify_all();
+  NotifyWaiters(*semaphore, adjustment > 1, wake_single, wake_multi);
   ctx.r3.u64 = uint32_t(previous);
 }
 
@@ -1253,7 +1341,7 @@ PPC_FUNC(__imp__KeWaitForMultipleObjects) {
   const Deadline deadline = DeadlineFrom(base, timeout_pointer);
   std::unique_lock<std::mutex> lock(WaitMutex());
   size_t which = 0;
-  const bool ready = WaitUntil(lock, deadline, [&] {
+  const bool ready = WaitUntilMulti(lock, deadline, [&] {
     if (wait_all) {
       for (const auto& object : objects) {
         if (!object->IsSignalled()) {
