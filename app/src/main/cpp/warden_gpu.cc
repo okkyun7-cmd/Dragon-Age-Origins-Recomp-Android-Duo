@@ -43,7 +43,6 @@
 #include <thread>
 #include <vector>
 
-#include "warden_affinity.h"
 #include "warden_deck.h"
 #include "warden_frame_pacing.h"
 #include "warden_frame_rate.h"
@@ -204,7 +203,7 @@ struct Kick {
   uint32_t value = 0;
   bool polled = false;
   int64_t time_us = 0;
-  char thread[24] = {};
+  std::string thread;
 };
 std::mutex g_kicks_mutex;
 std::array<Kick, 16> g_kicks;
@@ -381,9 +380,6 @@ void ProbeMemory() {
 // whole ring again. So only a value still unhooked a poll later, and not behind the
 // hooked one, is a kick.
 void WritePointerPoller() {
-  // Background 1 kHz safety poller: pin to efficiency cores so its wakeups never
-  // preempt Eclipse::Update, DragonAge::Render, or GPU Commands.
-  Affinity::Get().PinCurrentThreadToEfficiency();
   uint32_t seen = UINT32_MAX;  // an unhooked value from the previous poll
   for (;;) {
     // At 20 Hz while the guest is suspended (warden_suspend.cc): its threads are held,
@@ -423,7 +419,6 @@ void WritePointerPoller() {
 }
 
 void StatusLoop() {
-  Affinity::Get().PinCurrentThreadToEfficiency();
   unsigned ticks = 0;
   for (;;) {
     std::this_thread::sleep_for(std::chrono::seconds(5));
@@ -745,46 +740,6 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
   // thumbnail came out empty and the portraits without faces (runs 306-313).
   // files/hack-async-pipelines brings upstream's default back.
   cvars::async_shader_compilation = false;
-  if (FILE* file = fopen((capture_dir + "/async-shaders").c_str(), "r")) {
-    char word[16] = {};
-    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
-      cvars::async_shader_compilation = true;
-      XELOGI("GPU: async shader compilation on (files/async-shaders)");
-    }
-    fclose(file);
-  }
-  if (FILE* file = fopen((capture_dir + "/float-controls").c_str(), "r")) {
-    char word[16] = {};
-    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "fast") == 0) {
-      setenv("DAO_HACK_NO_FLOAT_CONTROLS", "nr", 0);
-      XELOGI("GPU: shader float controls relaxed - nr (files/float-controls)");
-    }
-    fclose(file);
-  }
-  if (FILE* file = fopen((capture_dir + "/no-sample-mask").c_str(), "r")) {
-    char word[16] = {};
-    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
-      setenv("DAO_HACK_NO_SAMPLE_MASK", "1", 0);
-      XELOGI("GPU: gl_SampleMask disabled for Adreno Early-Z (files/no-sample-mask)");
-    }
-    fclose(file);
-  }
-  if (FILE* file = fopen((capture_dir + "/implicit-lod").c_str(), "r")) {
-    char word[16] = {};
-    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
-      setenv("DAO_HACK_IMPLICIT_LOD", "1", 0);
-      XELOGI("GPU: 2D implicit LOD sampling on (files/implicit-lod)");
-    }
-    fclose(file);
-  }
-  if (FILE* file = fopen((capture_dir + "/no-nmin").c_str(), "r")) {
-    char word[16] = {};
-    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
-      setenv("DAO_HACK_NO_NMIN", "1", 0);
-      XELOGI("GPU: native FMin/FMax/FClamp on (files/no-nmin)");
-    }
-    fclose(file);
-  }
   // PLAN 10.9: Options -> Shader math (files/shader-math), Exact unless chosen (the owner,
   // 2026-10-31). Fast: IEEE multiplication instead of the Xenos rule that zero times
   // anything is +0 (the translator's DAO_HACK_NO_MUL_ZERO) - not exact, 0 * inf becomes
@@ -799,14 +754,6 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
       XELOGI("GPU: shader math fast - IEEE multiplication (files/shader-math)");
     }
     fclose(file);
-  }
-  // Duo opt: When fast shader math or implicit LOD is enabled, also skip per-fetch Xenos
-  // texel snapping (~3 ms on Adreno 740 / ~4-5 ms on Adreno 722 @ 796 MHz) and post-fetch
-  // 16-bit rounding (6 vec4 ALU ops per texture fetch).
-  if (getenv("DAO_HACK_NO_MUL_ZERO") || getenv("DAO_HACK_IMPLICIT_LOD")) {
-    setenv("DAO_HACK_NO_SNAP", "1", 0);
-    setenv("DAO_HACK_NO_INTEGER_SCALE", "1", 0);
-    XELOGI("GPU: Duo fast texture fetch on (no-snap + no-integer-scale)");
   }
   for (const char* hack : {"rt-readback", "no-sparse", "vk-validation", "resolve-readback",
                            "no-cull", "no-depth-test", "depth-always", "msaa-2x-as-4x",
@@ -1012,22 +959,12 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
   // turns it off. kPipelineStorageVersion is part of the path: bump it when the shader
   // translation's modification bits change meaning, or stored pipelines would be made
   // again with the old meaning.
-  constexpr uint32_t kPipelineStorageVersion = 2;
+  constexpr uint32_t kPipelineStorageVersion = 1;
   if (!std::filesystem::exists(std::filesystem::path(capture_dir) /
                                "hack-no-pipeline-storage")) {
-    // Duo opt: include active shader-translation flags in the cache directory key so
-    // toggling shader options or upgrading builds never serves stale VkPipelineCache binaries.
-    uint32_t shader_flags = 0;
-    if (getenv("DAO_HACK_NO_MUL_ZERO")) shader_flags |= 1u << 0;
-    if (getenv("DAO_HACK_NO_FLOAT_CONTROLS")) shader_flags |= 1u << 1;
-    if (getenv("DAO_HACK_NO_SAMPLE_MASK")) shader_flags |= 1u << 2;
-    if (getenv("DAO_HACK_IMPLICIT_LOD")) shader_flags |= 1u << 3;
-    if (getenv("DAO_HACK_NO_NMIN")) shader_flags |= 1u << 4;
-    if (getenv("DAO_HACK_NO_SNAP")) shader_flags |= 1u << 5;
-    if (getenv("DAO_HACK_NO_INTEGER_SCALE")) shader_flags |= 1u << 6;
     const std::filesystem::path cache_root =
         std::filesystem::path(capture_dir) /
-        fmt::format("pipeline-storage-v{}-{:x}", kPipelineStorageVersion, shader_flags);
+        fmt::format("pipeline-storage-v{}", kPipelineStorageVersion);
     g_graphics->InitializeShaderStorage(cache_root, xe::dao_host::TitleId(), false);
     XELOGI("GPU: shader and pipeline storage at {}", cache_root.string());
   }
@@ -1461,8 +1398,7 @@ void WriteRegister(uint32_t address, uint32_t value) {
       kick.value = value;
       kick.polled = t_polling;
       kick.time_us = NowMicroseconds();
-      std::snprintf(kick.thread, sizeof(kick.thread), "%s",
-                    t_polling ? "poller" : CurrentGuestThreadNameCStr());
+      kick.thread = t_polling ? std::string("poller") : CurrentGuestThreadName();
     }
     const uint32_t previous = g_last_write_pointer.exchange(value);
     const uint32_t kicks = g_write_pointer_kicks.fetch_add(1) + 1;

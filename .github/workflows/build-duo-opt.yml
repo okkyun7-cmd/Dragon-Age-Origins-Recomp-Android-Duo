@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - duo-opt
+      - test/duo-native-baseline
   workflow_dispatch:
 
 jobs:
@@ -146,6 +147,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dao-recomp-duo-opt-apk
+          name: dao-recomp-duo-native-baseline-apk
           path: ${{ runner.temp }}/dao-recomp-duo-opt.apk
           retention-days: 14

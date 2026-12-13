@@ -386,9 +386,9 @@ GuestBoot StartGuest(uint32_t entry_point, xe::Memory& memory) {
 }
 
 void CallEntryPoint(uint32_t entry_point, xe::Memory& memory) {
-  // Keep guest-main (which spawns Eclipse::Update and then mostly waits) on the
-  // performance cluster so Eclipse::Update has exclusive access to the prime core.
-  Affinity::Get().PinCurrentThreadToPerformanceOnly();
+  // The prime core, as the device profile asks: this is the thread that runs guest
+  // code, and sched_setaffinity is accepted on this device (verified in 4.8).
+  Affinity::Get().PinCurrentThreadToPrime();
 
   // The boot thread keeps the stack the XEX header asks for, at its fixed address;
   // every other thread gets one from the heap.

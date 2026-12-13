@@ -270,22 +270,13 @@ bool DaoWatchFault(void* host_address, void* context) {
 
 namespace {
 
-// Re-protects a contiguous range of pages in all three views. Called with State::mutex
-// held, and from the fault path - so it does no allocation and no logging.
-void ProtectPageRangeInAllViews(uint8_t* membase, uint32_t first_page, uint32_t page_count,
-                                int protection) {
-  if (!page_count) {
-    return;
-  }
-  const size_t offset = size_t(first_page) * kPageSize;
-  const size_t length = size_t(page_count) * kPageSize;
-  mprotect(membase + kViewA + offset, length, protection);
-  mprotect(membase + kViewC + offset, length, protection);
-  mprotect(membase + kViewE + kViewEOffset + offset, length, protection);
-}
-
+// Re-protects one page in all three views. Called with State::mutex held, and from
+// the fault path - so it does no allocation and no logging.
 void ProtectPageInAllViews(uint8_t* membase, uint32_t page, int protection) {
-  ProtectPageRangeInAllViews(membase, page, 1, protection);
+  const uint32_t offset = page * kPageSize;
+  mprotect(membase + kViewA + offset, kPageSize, protection);
+  mprotect(membase + kViewC + offset, kPageSize, protection);
+  mprotect(membase + kViewE + kViewEOffset + offset, kPageSize, protection);
 }
 
 void FaultHandler(int signal_number, siginfo_t* info, void* context) {
@@ -490,28 +481,17 @@ void Memory::EnablePhysicalMemoryAccessCallbacks(
   }
 
   StateLock lock(state_->mutex);
-  uint32_t run_start = 0;
-  uint32_t run_count = 0;
   for (uint32_t offset = start; offset < end; offset += kPageSize) {
     const uint32_t page = offset / kPageSize;
     if (state_->page_watched[page]) {
-      if (run_count) {
-        ProtectPageRangeInAllViews(virtual_membase_, run_start, run_count, PROT_READ);
-        run_count = 0;
-      }
       continue;
     }
     state_->page_watched[page] = 1;
     state_->page_retries[page] = 0;
-    if (!run_count) {
-      run_start = page;
-    }
-    ++run_count;
-  }
-  if (run_count) {
-    // Coalesce contiguous unwatched pages into one mprotect per physical view to cut
-    // syscall overhead and cross-core TLB shootdowns during texture/buffer uploads.
-    ProtectPageRangeInAllViews(virtual_membase_, run_start, run_count, PROT_READ);
+    // Read-only, so the next guest write faults and the GPU learns its copy is
+    // stale. This is the whole mechanism: without it the renderer caches guest data
+    // and never finds out it changed.
+    ProtectPageInAllViews(virtual_membase_, page, PROT_READ);
   }
 }
 
@@ -552,21 +532,10 @@ bool Memory::TriggerPhysicalMemoryCallbacks(
     callbacks = state_->invalidation_callbacks;
   }
 
-  if (unprotect && !pages.empty()) {
-    uint32_t run_start = pages[0];
-    uint32_t run_count = 1;
-    for (size_t i = 1; i < pages.size(); ++i) {
-      if (pages[i] == run_start + run_count) {
-        ++run_count;
-      } else {
-        ProtectPageRangeInAllViews(virtual_membase_, run_start, run_count,
-                                   PROT_READ | PROT_WRITE);
-        run_start = pages[i];
-        run_count = 1;
-      }
+  if (unprotect) {
+    for (uint32_t page : pages) {
+      ProtectPageInAllViews(virtual_membase_, page, PROT_READ | PROT_WRITE);
     }
-    ProtectPageRangeInAllViews(virtual_membase_, run_start, run_count,
-                               PROT_READ | PROT_WRITE);
   }
   for (const InvalidationCallback& entry : callbacks) {
     if (entry.callback) {
@@ -671,10 +640,7 @@ bool Memory::HandleAccessViolation(void* host_address, bool is_write) {
   }
   const uint32_t page = physical_address / kPageSize;
 
-  constexpr size_t kStackCallbacks = 8;
-  InvalidationCallback stack_callbacks[kStackCallbacks];
-  size_t stack_callback_count = 0;
-  std::vector<InvalidationCallback> heap_callbacks;
+  std::vector<InvalidationCallback> callbacks;
   {
     // This runs in a signal handler. Waiting for another thread's hold is right
     // (see StateLock); waiting for our own would deadlock, so that is reported.
@@ -706,24 +672,12 @@ bool Memory::HandleAccessViolation(void* host_address, bool is_write) {
     }
     state_->page_watched[page] = 0;
     ProtectPageInAllViews(virtual_membase_, page, PROT_READ | PROT_WRITE);
-    const size_t n = state_->invalidation_callbacks.size();
-    if (__builtin_expect(n <= kStackCallbacks, 1)) {
-      stack_callback_count = n;
-      for (size_t i = 0; i < n; ++i) {
-        stack_callbacks[i] = state_->invalidation_callbacks[i];
-      }
-    } else {
-      heap_callbacks = state_->invalidation_callbacks;
-    }
+    callbacks = state_->invalidation_callbacks;
   }
 
-  const InvalidationCallback* cb_ptr =
-      heap_callbacks.empty() ? stack_callbacks : heap_callbacks.data();
-  const size_t cb_count =
-      heap_callbacks.empty() ? stack_callback_count : heap_callbacks.size();
-  for (size_t i = 0; i < cb_count; ++i) {
-    if (cb_ptr[i].callback) {
-      cb_ptr[i].callback(cb_ptr[i].context, page * kPageSize, kPageSize, false);
+  for (const InvalidationCallback& entry : callbacks) {
+    if (entry.callback) {
+      entry.callback(entry.context, page * kPageSize, kPageSize, false);
     }
   }
   g_watched_write_faults.fetch_add(1, std::memory_order_relaxed);
@@ -776,25 +730,13 @@ extern "C" void warden_memory_host_write(uint32_t guest_address, uint32_t length
   std::vector<uint32_t> pages;
   {
     StateLock lock(*hooks.mutex);
-    uint32_t run_start = 0;
-    uint32_t run_count = 0;
     for (uint32_t page = first; page <= last && page < kPageCount; ++page) {
       if (!(*hooks.page_watched)[page]) {
-        if (run_count) {
-          ProtectPageRangeInAllViews(membase, run_start, run_count, PROT_READ | PROT_WRITE);
-          run_count = 0;
-        }
         continue;
       }
       (*hooks.page_watched)[page] = 0;
-      if (!run_count) {
-        run_start = page;
-      }
-      ++run_count;
+      ProtectPageInAllViews(membase, page, PROT_READ | PROT_WRITE);
       pages.push_back(page);
-    }
-    if (run_count) {
-      ProtectPageRangeInAllViews(membase, run_start, run_count, PROT_READ | PROT_WRITE);
     }
     if (!pages.empty()) {
       callbacks = *hooks.callbacks;

@@ -58,8 +58,6 @@
 #include <FidelityFX/host/ffx_frameinterpolation.h>
 #include <FidelityFX/host/ffx_opticalflow.h>
 
-#include "warden_adpf.h"
-#include "warden_affinity.h"
 #include "warden_deck.h"
 #include "warden_camera_fov.h"
 #include "warden_fsr3.h"
@@ -890,15 +888,12 @@ class WardenUpscaler::Impl {
   const char* last_reason_ = nullptr;
   // PLAN 10.9: FSR 3.1's sharpening (files/fsr3-sharpen), kSharpness or 0.
   float sharpness_ = kSharpness;
-  // Duo opt: 32-bit R11G11B10F for FSR 3.1 upscaled output when supported & FG off,
-  // halving 1080p VRAM bandwidth (8.3 MB vs 16.6 MB per write/read).
-  VkFormat upscaled_format_ = VK_FORMAT_R16G16B16A16_SFLOAT;
 };
 
 bool WardenUpscaler::Impl::Initialize() {
   const std::string setting = SettingWord("fsr3");
-  enabled_ = setting == "quality" || setting == "balanced" || setting == "medium" ||
-             setting == "performance" || setting == "ultra";
+  enabled_ = setting == "quality" || setting == "balanced" || setting == "performance" ||
+             setting == "ultra";
   // PLAN 10.9: files/fsr3-sharpen holding "off" leaves out FSR 3.1's sharpening pass
   // (RCAS, about 0.5 ms a frame at 1080p) - an Options row, on unless chosen.
   sharpness_ = SettingWord("fsr3-sharpen") == "off" ? 0.0f : kSharpness;
@@ -930,7 +925,6 @@ bool WardenUpscaler::Impl::Initialize() {
     ::warden::deck::SetRenderNote(::warden::deck::RenderNote::kFsr3,
                                   setting == "quality"    ? "Quality"
                                   : setting == "balanced" ? "Balanced"
-                                  : setting == "medium"   ? "Balanced+"
                                   : setting == "ultra"    ? "Ultra performance"
                                                           : "Performance");
   }
@@ -1224,20 +1218,6 @@ bool WardenUpscaler::Impl::Initialize() {
   const std::string lut_setting = SettingWord("fsr3-lut");
   lut_alternate_ = lut_setting == "alternate";
   lut_ = lut_setting != "off";
-  upscaled_format_ = VK_FORMAT_R16G16B16A16_SFLOAT;
-  if (!fg_enabled_) {
-    VkFormatProperties fmt_props = {};
-    ifn.vkGetPhysicalDeviceFormatProperties(device->physical_device(),
-                                            VK_FORMAT_B10G11R11_UFLOAT_PACK32, &fmt_props);
-    constexpr VkFormatFeatureFlags kNeeded =
-        VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
-        VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
-    if ((fmt_props.optimalTilingFeatures & kNeeded) == kNeeded) {
-      upscaled_format_ = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
-      XELOGI("FSR 3.1: using 32-bit B10G11R11_UFLOAT_PACK32 for upscaled output (-50% bandwidth)");
-    }
-  }
   XELOGI("FSR 3.1: the history reprojected with {}",
          lut_alternate_ ? "the Lanczos lookup table, alternating with the reference weights "
                           "each timed window (files/fsr3-lut)"
@@ -1916,39 +1896,13 @@ void WardenUpscaler::Impl::GetDisplaySize(uint32_t render_width, uint32_t render
   }
   // The largest area with the game's 16:9 that the panel shows: 1920x1080 on the Thor -
   // or its 4:3 (PLAN 9.22, Aspect ratio): 1440x1080 there, 1280x960 on such a screen.
-  const bool four_by_three = warden::VideoFourByThree();
-  const uint32_t across = four_by_three ? 4 : 16;
-  const uint32_t down = four_by_three ? 3 : 9;
+  const uint32_t across = warden::VideoFourByThree() ? 4 : 16;
+  const uint32_t down = warden::VideoFourByThree() ? 3 : 9;
   uint32_t width = surface_width;
   uint32_t height = uint32_t(uint64_t(width) * down / across);
   if (height > surface_height) {
     height = surface_height;
     width = uint32_t(uint64_t(height) * across / down);
-  }
-  // Duo opt: Cap FSR 3.1 temporal reconstruction output to 1440x810 (16:9) / 1080x810 (4:3)
-  // so Adreno 722 @ 796 MHz saves ~44% of FSR 3.1 accumulate/RCAS/composite pixel work
-  // (~5-7 ms/frame), while Xenia's hardware presenter cleanly upscales 810p -> 1080p (~0.5 ms).
-  // Optional override via files/fsr3-output ("native", "1600x900", "1440x810", "1280x720").
-  static const uint32_t cap_height = []() -> uint32_t {
-    const std::string word = SettingWord("fsr3-output");
-    if (word == "native" || word == "1920x1080" || word == "1080") {
-      return 0;
-    }
-    if (word == "1600x900" || word == "900") {
-      return 900;
-    }
-    if (word == "1280x720" || word == "720") {
-      return 720;
-    }
-    return 810;
-  }();
-  if (cap_height && height > cap_height) {
-    const uint32_t capped_width = uint32_t(uint64_t(cap_height) * across / down) & ~uint32_t(1);
-    const uint32_t capped_height = cap_height & ~uint32_t(1);
-    if (capped_width > render_width && capped_height > render_height) {
-      width = capped_width;
-      height = capped_height;
-    }
   }
   // No downscaling: below the render size the upscaler would only anti-alias.
   if (width > render_width && height > render_height) {
@@ -2395,7 +2349,7 @@ void WardenUpscaler::Impl::OnSwap(VkImageView& view, uint32_t& width, uint32_t& 
                             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                             "motion vector") ||
-               !EnsureImage(upscaled_, upscaled_format_, display_width,
+               !EnsureImage(upscaled_, VK_FORMAT_R16G16B16A16_SFLOAT, display_width,
                             display_height,
                             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
@@ -3217,8 +3171,6 @@ WardenUpscaler::Impl* g_upscaler = nullptr;
 void WardenUpscaler::Initialize(vulkan::VulkanCommandProcessor& command_processor,
                                 vulkan::VulkanRenderTargetCache& render_target_cache) {
   Shutdown();
-  warden::Affinity::Get().PinCurrentThreadToPerformanceOnly();
-  warden::adpf::RegisterCurrentThread();
   // PLAN 9.14: frame generation, with the upscaler's set-up and in the same swap.
   warden::FrameGenerationInitialize(command_processor);
   g_upscaler = new Impl(command_processor, render_target_cache);
@@ -3233,7 +3185,6 @@ void WardenUpscaler::Shutdown() {
   delete g_upscaler;
   g_upscaler = nullptr;
   warden::FrameGenerationShutdown();
-  warden::adpf::Shutdown();
 }
 
 void WardenUpscaler::OnDraw(const RegisterFile& regs, draw_util::ViewportInfo& viewport_info,

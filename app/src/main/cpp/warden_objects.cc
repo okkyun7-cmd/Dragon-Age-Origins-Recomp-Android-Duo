@@ -43,7 +43,6 @@ Table& TheTable() {
 
 std::mutex g_wait_mutex;
 std::condition_variable g_wait_condition;
-uint32_t g_multi_waiter_count = 0;
 
 }  // namespace
 
@@ -151,7 +150,6 @@ std::shared_ptr<KernelObject> ObjectAtGuestBody(uint32_t guest_address) {
 
 std::mutex& WaitMutex() { return g_wait_mutex; }
 std::condition_variable& WaitCondition() { return g_wait_condition; }
-uint32_t& MultiWaiterCount() { return g_multi_waiter_count; }
 
 void NoteSignalStateChanged(const std::shared_ptr<KernelObject>& object) {
   // The guest body's signal_state at +4, big-endian, for a title that peeks at it.
