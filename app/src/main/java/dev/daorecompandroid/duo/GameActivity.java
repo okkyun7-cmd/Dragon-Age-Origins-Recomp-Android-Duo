@@ -236,6 +236,7 @@ public final class GameActivity extends Activity {
         // PLAN 9.23: which driver the device is on; a package that failed is unchosen.
         VulkanDrivers.afterStartup(getFilesDir(), runtimeStarted,
                 getIntent() != null && getIntent().hasExtra("boot"));
+        optionsPanel.driversChanged();
 
         StringBuilder text = new StringBuilder();
         text.append(runtimeStarted
@@ -576,6 +577,11 @@ public final class GameActivity extends Activity {
             unregisterReceiver(mediaVolume);
             mediaVolume = null;
         }
+        boolean driverPending = VulkanDrivers.isPendingRestart(getFilesDir());
+        if (ending) {
+            // Intentional exit (Quit / App Close / Back->Quit) is not a driver crash.
+            VulkanDrivers.clearGuard(getFilesDir());
+        }
         if (guestBooted) {
             // The title's threads are still running in guest memory that shutdown()
             // would free under them, so the process ends here instead; the system
@@ -588,6 +594,13 @@ public final class GameActivity extends Activity {
         // delivers before this. shutdown() tolerates having never started.
         NativeBridge.shutdown();
         super.onDestroy();
+        if (ending || driverPending) {
+            // PLAN 9.23: warden_vulkan_loader.cc loads libvulkan once per process via
+            // std::call_once. End the process on launcher close or driver switch so the
+            // next launch starts fresh and loads the chosen Vulkan driver.
+            Log.i(TAG, "onDestroy: ending process so next start loads chosen Vulkan driver cleanly");
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     /**

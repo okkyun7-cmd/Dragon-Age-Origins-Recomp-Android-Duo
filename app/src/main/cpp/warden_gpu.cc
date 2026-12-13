@@ -482,8 +482,9 @@ void StatusLoop() {
     // problem; with none submitted it is the title not drawing yet.
     {
       const uint32_t swaps = xe::gpu::dao_trace::SwapCount();
-      // PLAN 9.23: 300 of the game's frames on an imported driver - its start's guard off.
-      if (swaps >= 300) {
+      // PLAN 9.23: 60 of the game's frames on an imported driver (~2s of rendering) -
+      // enough to prove the driver boots and presents cleanly; clear its start guard.
+      if (swaps >= 60) {
         warden::vulkan_loader::GameReached();
       }
       std::string stats;

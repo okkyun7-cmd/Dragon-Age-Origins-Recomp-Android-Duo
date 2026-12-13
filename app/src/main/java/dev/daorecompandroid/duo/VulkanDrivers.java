@@ -210,6 +210,32 @@ final class VulkanDrivers {
         return p != null ? p.name : id;
     }
 
+    /** Short display label for any driver id (including SYSTEM). */
+    static String labelOf(File dir, String id) {
+        if (id == null || id.isEmpty() || SYSTEM.equals(id)) {
+            return "시스템 기본";
+        }
+        Package p = find(dir, id);
+        return p != null ? label(p) : id;
+    }
+
+    static String loadedLabel(File dir) {
+        return labelOf(dir, loadedAtStart);
+    }
+
+    static String chosenLabel(File dir) {
+        return labelOf(dir, chosen(dir));
+    }
+
+    static boolean isPendingRestart(File dir) {
+        return !chosen(dir).equals(loadedAtStart);
+    }
+
+    /** Clears the crash guard on an intentional exit so the next start keeps the chosen driver. */
+    static void clearGuard(File dir) {
+        new File(dir, TRYING).delete();
+    }
+
     /** The app opens: the last start's guard read, this one's written. */
     static void beforeStartup(File dir) {
         refresh(dir);
@@ -219,8 +245,8 @@ final class VulkanDrivers {
             trying.delete();
             if (!id.isEmpty() && id.equals(chosen(dir))) {
                 choose(dir, SYSTEM);
-                note = nameOf(dir, id) + ": the last start with it did not reach the game, so"
-                        + " the system's driver is back. Choose it again to try once more.";
+                note = "이전 실행에서 " + labelOf(dir, id)
+                        + " 드라이버가 정상 완료되지 않아 시스템 기본으로 되돌렸습니다.";
                 Log.w(TAG, "vulkan driver: the last start with " + id + " did not reach the game"
                         + " - the system's driver chosen again");
             }
@@ -250,8 +276,8 @@ final class VulkanDrivers {
             if (id.equals(chosen(dir))) {
                 choose(dir, SYSTEM);
             }
-            note = nameOf(dir, id) + " could not be loaded (" + why + "): the system's driver"
-                    + " is in use, and chosen again.";
+            note = labelOf(dir, id) + " 드라이버를 불러오지 못해 시스템 기본으로 전환되었습니다 ("
+                    + why + ").";
             Log.w(TAG, "vulkan driver: " + id + " could not be loaded - " + why);
             return;
         }
@@ -260,8 +286,8 @@ final class VulkanDrivers {
             if (loadedAtStart.equals(chosen(dir))) {
                 choose(dir, SYSTEM);
             }
-            note = nameOf(dir, loadedAtStart) + " made no Vulkan device the game can use: the"
-                    + " system's driver is chosen again - open the app again to play.";
+            note = labelOf(dir, loadedAtStart)
+                    + " 드라이버로 Vulkan 장치를 만들지 못해 시스템 기본으로 되돌렸습니다. 앱을 다시 실행하세요.";
             Log.w(TAG, "vulkan driver: no device on " + loadedAtStart
                     + " - the system's driver chosen again");
             return;
@@ -332,7 +358,7 @@ final class VulkanDrivers {
         }
         refresh(dir);
         choose(dir, id);
-        note = "Imported " + label(p) + " and chosen: from the app's next start.";
+        note = label(p) + " 가져옴 — '앱 닫기' 후 다시 실행하면 적용됩니다.";
         Log.i(TAG, "vulkan driver: imported " + fileName + " as " + id + " - " + p.name
                 + ", " + p.library);
         return note;
@@ -450,8 +476,8 @@ final class VulkanDrivers {
         new File(dir, "frame-generation-precision-" + id + ".txt").delete();
         choose(dir, SYSTEM);
         refresh(dir);
-        note = "Removed " + name + ". The system's driver is chosen"
-                + (loadedAtStart.equals(id) ? " - from the app's next start." : ".");
+        note = name + " 제거 완료. 시스템 기본 드라이버가 선택되었습니다"
+                + (loadedAtStart.equals(id) ? " ('앱 닫기' 후 재실행 시 적용)." : ".");
         Log.i(TAG, "vulkan driver: removed " + id);
         return note;
     }

@@ -1023,7 +1023,10 @@ final class OptionsPanel {
                     : option.live ? option.title : option.title + " *");
             // A section's rows indented under it, and shown only while it is open.
             names[row].setPadding(option.group != null ? dp(18) : 0, 0, 0, 0);
-            String label = option.labels[option.indexOf(value)] + (nextStart ? " •" : "");
+            String label = option.labels[option.indexOf(value)]
+                    + (nextStart
+                            ? (option.file.equals(VulkanDrivers.CHOICE) ? " (재실행 필요)" : " •")
+                            : "");
             values[row].setText(row == selected && !setAside(i) && !option.action
                     ? "‹  " + label + "  ›" : label);
         }
@@ -1067,13 +1070,15 @@ final class OptionsPanel {
         }
         resume.setVisibility(preLaunch ? View.GONE : View.VISIBLE);
         if (preLaunch) {
-            status.setText(launch.status);
+            String driverInfo = "드라이버: " + VulkanDrivers.loadedLabel(dir)
+                    + (VulkanDrivers.isPendingRestart(dir) ? " (변경 대기 — 앱 닫기 후 재실행)" : "");
+            status.setText(launch.status.isEmpty() ? driverInfo : launch.status + "  |  " + driverInfo);
             hints.setText("LB/RB 탭 이동    ↑↓ 선택    ←→ 변경    " + confirmLabel
                     + " 확인    Start 실행"
                     + "\n터치: 항목을 탭해 선택한 뒤 값의 왼쪽/오른쪽을 탭하여 변경"
                     + "\n" + RESTART_NOTE);
         } else {
-            status.setText("일시 정지됨");
+            status.setText("일시 정지됨  |  드라이버: " + VulkanDrivers.loadedLabel(dir));
             hints.setText("LB/RB 탭 이동    ↑↓ 선택    ←→ 변경    " + confirmLabel
                     + " 변경    " + backLabel + " 닫기"
                     + "\n터치: 항목을 탭해 선택한 뒤 값의 왼쪽/오른쪽을 탭하여 변경"
@@ -1082,7 +1087,17 @@ final class OptionsPanel {
 
         String text;
         if (selected == LAUNCH_ROW) {
-            text = launch.launchDetail;
+            StringBuilder d = new StringBuilder();
+            if (!VulkanDrivers.note.isEmpty()) {
+                d.append(VulkanDrivers.note).append("\n");
+            }
+            if (VulkanDrivers.isPendingRestart(dir)) {
+                d.append("현재 로드됨: ").append(VulkanDrivers.loadedLabel(dir))
+                        .append(" → '앱 닫기' 후 다시 실행하면 ")
+                        .append(VulkanDrivers.chosenLabel(dir)).append(" 적용.\n");
+            }
+            d.append(launch.launchDetail);
+            text = d.toString();
         } else if (selected == BUILD_ROW) {
             text = launch.buildDetail;
         } else if (selected == APP_UPDATE_ROW) {
@@ -1129,7 +1144,9 @@ final class OptionsPanel {
                 if (setAside(optionIndex)) {
                     text = "런처에서만 변경 가능합니다. " + text;
                 } else if (pendsRestart(optionIndex, value)) {
-                    text = "앱을 완전히 닫고 다시 열면 적용됩니다. " + text;
+                    text = "현재 로드됨: " + VulkanDrivers.loadedLabel(dir)
+                            + " — '앱 닫기' 후 다시 실행하면 "
+                            + VulkanDrivers.chosenLabel(dir) + "(으)로 바뀝니다. " + text;
                 }
                 // What the last import, removal or start said, first: three lines are shown.
                 if (!VulkanDrivers.note.isEmpty()) {
