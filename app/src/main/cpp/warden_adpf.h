@@ -13,7 +13,11 @@ void RegisterCurrentThread();
 // Reports a completed guest frame duration (ns) against the target frame period (ns).
 void ReportFrame(int64_t actual_duration_ns, int64_t target_duration_ns);
 
-// Closes the active hint session (e.g. on shutdown).
+// Closes the active hint session (the upscaler's Shutdown, also before it re-initializes).
+// The registered threads stay registered: Eclipse::Update and DragonAge::Render name
+// themselves once, so dropping them here lost their boost for the rest of the session
+// whenever the upscaler was set up again. The next ReportFrame opens a new session for
+// the threads that are still alive.
 void Shutdown();
 
 }  // namespace warden::adpf

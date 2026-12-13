@@ -95,12 +95,7 @@ void SignalGuestEvent(uint32_t handle) {
     XELOGW("network: event {:08X} to signal is not an event this runtime knows", handle);
     return;
   }
-  {
-    std::lock_guard<std::mutex> lock(WaitMutex());
-    event->signalled = true;
-    NoteSignalStateChanged(event);
-  }
-  WaitCondition().notify_all();
+  SignalGuestEvent(event);
 }
 
 }  // namespace

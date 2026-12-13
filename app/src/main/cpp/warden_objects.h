@@ -197,6 +197,10 @@ uint32_t& MultiWaiterCount();
 // Keeps the guest body's signal state in step. Call with the wait mutex held after a
 // change.
 void NoteSignalStateChanged(const std::shared_ptr<KernelObject>& object);
+// Sets an event from outside the kernel imports (I/O and XAM completions, the network
+// stub) and wakes its waiters the way NtSetEvent does: a thread waiting on this one
+// event sleeps on its own wait_cv, not on WaitCondition(). Takes the wait mutex.
+void SignalGuestEvent(const std::shared_ptr<GuestEvent>& event);
 
 }  // namespace warden
 

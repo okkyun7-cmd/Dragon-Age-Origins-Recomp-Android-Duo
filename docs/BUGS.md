@@ -3040,6 +3040,37 @@ The game code's ABI is unchanged (no override was added): no Build again.
 **Not measured:** the battery itself with the lid shut. That wants the cable out: the charge
 counter before and after half an hour, with and without the game open.
 
+## BUG-131
+**Upscaler re-initialization dropped Eclipse::Update and DragonAge::Render from ADPF**
+`app/src/main/cpp/warden_adpf.cc` · severity low · **FIXED** (duo-opt-fixes)
+
+`WardenUpscaler::Initialize` calls its own `Shutdown` first, and that called
+`adpf::Shutdown()`, which cleared the registered threads. The game names
+`Eclipse::Update` and `DragonAge::Render` once, so after any re-initialization (an FSR
+setting changed) only the GPU thread that re-registered was boosted.
+
+**What it causes:** the game's two hot threads lose the performance-hint boost for the
+rest of the session.
+
+**Fix:** `adpf::Shutdown()` closes the session and keeps the threads; the next
+`ReportFrame` opens a new session, without threads that have exited.
+
+## BUG-130
+**Events set outside the kernel imports woke no single-object waiter**
+`warden_fs.cc`, `warden_xam.cc`, `warden_net.cc` · severity high · **FIXED** (duo-opt-fixes)
+
+duo-opt gave each object its own `wait_cv` for threads waiting on that object alone,
+and only the global `WaitCondition()` for multi-object waits. The four places outside
+`warden_threads.cc` that set an event (file read and directory query completions, XAM
+overlapped completion, the network stub) still notified only the global condition.
+
+**What it causes:** a thread waiting on just that event sleeps on. File reads signal
+before the guest waits, so they got away with it; the on-screen keyboard's completion
+comes later from another thread, so the game could hang after a name was typed.
+
+**Fix:** `warden::SignalGuestEvent` (warden_objects.cc) sets the event and wakes its
+waiters as `NtSetEvent` does; the four places call it.
+
 ## BUG-129
 **Importing a mod with an unpacked add-in took the add-in's `core/` for the game's**
 our app (`Mods.java`) · severity medium (such a mod's add-in lost its core files) ·

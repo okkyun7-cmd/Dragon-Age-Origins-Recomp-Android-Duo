@@ -310,6 +310,20 @@ final class Options {
                     "NaN을 보존하는 NMin/NMax/NClamp 연산을 에뮬레이션합니다.",
                     "GPU 네이티브 FMin/FMax/FClamp 명령을 사용해 셰이더 명령 수를 줄입니다(재시작 필요).",
                 }).inGroup("experimental"),
+        new Option("texture-no-snap", "텍스처 좌표 보정 생략 (Duo)", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기 (고속)"},
+                new String[] {
+                    "Xbox 360처럼 텍스처를 읽을 때마다 좌표를 텍셀에 맞춥니다.",
+                    "텍셀 좌표 보정을 생략합니다(Adreno 722에서 약 4~5ms 절감). 글자·UI 가장자리가 살짝 어긋날 수 있습니다(재시작 필요).",
+                }).inGroup("experimental"),
+        new Option("texture-no-int-scale", "텍스처 16비트 반올림 생략 (Duo)", "off", false,
+                new String[] {"off", "on"},
+                new String[] {"끄기", "켜기 (고속)"},
+                new String[] {
+                    "텍스처를 읽은 값을 Xbox 360처럼 16비트 정밀도로 반올림합니다.",
+                    "읽은 값의 16비트 반올림을 생략합니다(텍스처를 읽을 때마다 연산 6개 절감). 색 띠가 아주 약간 달라질 수 있습니다(재시작 필요).",
+                }).inGroup("experimental"),
         new Option("transfer-cutout", "오버라이트 전송 생략 (Cut-out)", "on", false,
                 new String[] {"on", "off"},
                 new String[] {"켜기 (권장)", "끄기"},
@@ -542,6 +556,8 @@ final class Options {
             case "no-sample-mask":
             case "implicit-lod":
             case "no-nmin":
+            case "texture-no-snap":
+            case "texture-no-int-scale":
             case "transfer-cutout":
                 return TAB_VISUAL;
             default:

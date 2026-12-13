@@ -64,12 +64,7 @@ void CompleteOverlapped(uint8_t* base, uint32_t overlapped, uint32_t result,
     auto object = warden::LookupObject<warden::GuestEvent>(event,
                                                            warden::KernelObject::Type::kEvent);
     if (object) {
-      {
-        std::lock_guard<std::mutex> lock(warden::WaitMutex());
-        object->signalled = true;
-        warden::NoteSignalStateChanged(object);
-      }
-      warden::WaitCondition().notify_all();
+      warden::SignalGuestEvent(object);
     } else {
       XELOGW("XAM: overlapped {:08X} names event {:08X}, which is not an event handle",
              overlapped, event);
@@ -666,6 +661,10 @@ std::mutex g_commit_mutex;
 std::map<std::string, PendingCommit> g_pending_commits;  // by root
 
 void AskSaveName(const std::string& folder);
+// The name the player gave the save at backup_folder, if they renamed it (the
+// keyboard below): empty when it still has the game's own (the area's).
+std::string PlayerSaveName(const std::string& backup_folder);
+bool RenameSave(const std::string& folder, const std::string& name);
 }  // namespace
 
 PPC_FUNC(__imp__XamContentCreateEx) {
@@ -814,7 +813,9 @@ PPC_FUNC(__imp__XamContentClose) {
       const PendingCommit& commit = pending->second;
       struct stat st;
       bool kept = true;
+      bool replaced = false;
       if (stat(commit.folder.c_str(), &st) == 0) {
+        replaced = true;
         const std::string backups = commit.type_folder + "/.backup";
         const std::string backup = backups + "/" + commit.name;
         MakeFolders(backups);
@@ -833,11 +834,21 @@ PPC_FUNC(__imp__XamContentClose) {
         }
         XELOGI("[{}] {} committed{}", warden::CurrentGuestThreadName(), commit.name,
                kept ? "" : " (the one before could not be kept)");
-        // A manual save (the player's, "_u!"): its name asked for (below).
+        // A manual save (the player's, "_u!"): its name asked for (below), for a new
+        // save only. Overwriting a slot saves straight away, without the keyboard, and
+        // keeps the name the player gave that slot (in the copy just moved to .backup).
         if (commit.type_folder.size() >= 8 &&
             commit.type_folder.compare(commit.type_folder.size() - 8, 8, "00000001") == 0 &&
             commit.name.find("_u!") != std::string::npos) {
-          AskSaveName(commit.folder);
+          if (!replaced) {
+            AskSaveName(commit.folder);
+          } else if (kept) {
+            const std::string previous =
+                PlayerSaveName(commit.type_folder + "/.backup/" + commit.name);
+            if (!previous.empty() && RenameSave(commit.folder, previous)) {
+              XELOGI("save name: {} overwritten, keeps \"{}\"", commit.folder, previous);
+            }
+          }
         }
       } else {
         XELOGW("XamContentClose: could not put {} in place ({})", commit.folder,
@@ -1150,6 +1161,7 @@ namespace {
 
 constexpr uint32_t kMetSaveName = 0x41A8;
 constexpr uint32_t kMetCharacter = 0x41A7;
+constexpr uint32_t kMetLocation = 0x41A0;
 constexpr uint32_t kMetMaxName = 40;
 
 uint32_t MetWord(const std::vector<uint8_t>& d, size_t at) {
@@ -1169,6 +1181,7 @@ struct Met {
   std::vector<uint8_t> bytes;
   uint32_t string_count = 0, string_offset = 0, data_offset = 0;
   size_t name_slot = 0;  // where 0x41A8's string index is
+  std::string location;   // 0x41A0, the area's (the save's own name before a rename)
   std::string character;  // 0x41A7
   std::vector<std::string> strings;
 };
@@ -1213,6 +1226,12 @@ bool ReadMet(const std::string& path, Met& met) {
     const size_t field = field_table + 12 * i;
     if (MetWord(d, field) == kMetSaveName && (MetWord(d, field + 4) & 0xFFFF) == 14) {
       met.name_slot = met.data_offset + MetWord(d, field + 8);
+    }
+    if (MetWord(d, field) == kMetLocation && (MetWord(d, field + 4) & 0xFFFF) == 14) {
+      const uint32_t index = MetWord(d, met.data_offset + MetWord(d, field + 8));
+      if (index < met.strings.size()) {
+        met.location = met.strings[index];
+      }
     }
     if (MetWord(d, field) == kMetCharacter && (MetWord(d, field + 4) & 0xFFFF) == 14) {
       const uint32_t index = MetWord(d, met.data_offset + MetWord(d, field + 8));
@@ -1320,6 +1339,17 @@ bool RenameSave(const std::string& folder, const std::string& name) {
     XELOGW("save name: {}'s display name not renamed - the lists keep the old one", folder);
   }
   return true;
+}
+
+std::string PlayerSaveName(const std::string& backup_folder) {
+  Met met;
+  if (!ReadMet(backup_folder + "/Saves/savegame.met", met)) {
+    return {};
+  }
+  const std::string name = met.strings[MetWord(met.bytes, met.name_slot)];
+  // The game names a save after its area (the Location line, the same string); a
+  // rename points the name elsewhere. Only a name the player gave is carried over.
+  return !met.location.empty() && name != met.location ? name : std::string();
 }
 
 void AskSaveName(const std::string& folder) {

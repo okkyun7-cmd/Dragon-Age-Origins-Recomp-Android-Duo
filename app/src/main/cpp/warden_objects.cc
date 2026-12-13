@@ -170,6 +170,28 @@ void NoteSignalStateChanged(const std::shared_ptr<KernelObject>& object) {
   std::memcpy(host + body + 4, &swapped, sizeof(swapped));
 }
 
+void SignalGuestEvent(const std::shared_ptr<GuestEvent>& event) {
+  bool wake_single = false;
+  bool wake_multi = false;
+  {
+    std::lock_guard<std::mutex> lock(g_wait_mutex);
+    event->signalled = true;
+    NoteSignalStateChanged(event);
+    wake_single = event->single_waiters > 0;
+    wake_multi = g_multi_waiter_count > 0;
+  }
+  if (wake_single) {
+    if (event->manual_reset) {
+      event->wait_cv.notify_all();
+    } else {
+      event->wait_cv.notify_one();
+    }
+  }
+  if (wake_multi) {
+    g_wait_condition.notify_all();
+  }
+}
+
 }  // namespace warden
 
 // NTSTATUS NtClose(HANDLE handle)

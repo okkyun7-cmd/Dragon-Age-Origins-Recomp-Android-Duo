@@ -993,12 +993,7 @@ PPC_FUNC(__imp__NtReadFile) {
   }
   if (event_handle) {
     if (auto event = LookupObject<GuestEvent>(event_handle, KernelObject::Type::kEvent)) {
-      {
-        std::lock_guard<std::mutex> lock(WaitMutex());
-        event->signalled = true;
-        NoteSignalStateChanged(event);
-      }
-      WaitCondition().notify_all();
+      SignalGuestEvent(event);
     }
   }
   uint32_t ordinal;
@@ -1075,12 +1070,7 @@ PPC_FUNC(__imp__NtReadFileScatter) {
   WriteIoStatus(base, io_status, status, total);
   if (event_handle) {
     if (auto event = LookupObject<GuestEvent>(event_handle, KernelObject::Type::kEvent)) {
-      {
-        std::lock_guard<std::mutex> lock(WaitMutex());
-        event->signalled = true;
-        NoteSignalStateChanged(event);
-      }
-      WaitCondition().notify_all();
+      SignalGuestEvent(event);
     }
   }
   uint32_t ordinal;
@@ -1156,12 +1146,7 @@ PPC_FUNC(__imp__NtWriteFile) {
   WriteIoStatus(base, io_status, status, written);
   if (event_handle) {
     if (auto event = LookupObject<GuestEvent>(event_handle, KernelObject::Type::kEvent)) {
-      {
-        std::lock_guard<std::mutex> lock(WaitMutex());
-        event->signalled = true;
-        NoteSignalStateChanged(event);
-      }
-      WaitCondition().notify_all();
+      SignalGuestEvent(event);
     }
   }
   if (WARDEN_LOG_BUDGET(2000) || status != kStatusSuccess) {
@@ -1605,12 +1590,7 @@ PPC_FUNC(__imp__NtQueryDirectoryFile) {
   WriteIoStatus(base, io_status, status, written);
   if (event) {
     if (auto signal = LookupObject<GuestEvent>(event, KernelObject::Type::kEvent)) {
-      {
-        std::lock_guard<std::mutex> lock(WaitMutex());
-        signal->signalled = true;
-        NoteSignalStateChanged(signal);
-      }
-      WaitCondition().notify_all();
+      SignalGuestEvent(signal);
     }
   }
   if (log_this && WARDEN_LOG_BUDGET(3000)) {

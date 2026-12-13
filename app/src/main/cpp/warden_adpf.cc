@@ -133,6 +133,17 @@ void ReportFrame(int64_t actual_duration_ns, int64_t target_duration_ns) {
       api.close_session(g_session);
       g_session = nullptr;
     }
+    // A thread that has exited would make the new session fail; drop it.
+    g_tids.erase(std::remove_if(g_tids.begin(), g_tids.end(),
+                                [](int32_t tid) {
+                                  const std::string task =
+                                      "/proc/self/task/" + std::to_string(tid);
+                                  return access(task.c_str(), F_OK) != 0;
+                                }),
+                 g_tids.end());
+    if (g_tids.empty()) {
+      return;
+    }
     g_session = api.create_session(api.manager, g_tids.data(), g_tids.size(), target_duration_ns);
     g_last_target_ns = target_duration_ns;
     g_dirty = false;
@@ -159,8 +170,8 @@ void Shutdown() {
     }
     g_session = nullptr;
   }
-  g_tids.clear();
-  g_dirty = false;
+  // Keep g_tids (see the header): the next ReportFrame reopens the session for them.
+  g_dirty = true;
   g_last_target_ns = 0;
 }
 

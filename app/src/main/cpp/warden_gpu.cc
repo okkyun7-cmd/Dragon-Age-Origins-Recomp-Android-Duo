@@ -800,13 +800,27 @@ bool Start(xe::Memory& memory, xe::ui::WindowedAppContext* app_context,
     }
     fclose(file);
   }
-  // Duo opt: When fast shader math or implicit LOD is enabled, also skip per-fetch Xenos
-  // texel snapping (~3 ms on Adreno 740 / ~4-5 ms on Adreno 722 @ 796 MHz) and post-fetch
-  // 16-bit rounding (6 vec4 ALU ops per texture fetch).
-  if (getenv("DAO_HACK_NO_MUL_ZERO") || getenv("DAO_HACK_IMPLICIT_LOD")) {
-    setenv("DAO_HACK_NO_SNAP", "1", 0);
-    setenv("DAO_HACK_NO_INTEGER_SCALE", "1", 0);
-    XELOGI("GPU: Duo fast texture fetch on (no-snap + no-integer-scale)");
+  // Duo opt: Options -> Experimental, each its own row (no longer turned on with fast shader
+  // math or implicit LOD): skip the per-fetch Xenos texel snapping (~3 ms on Adreno 740,
+  // ~4-5 ms on Adreno 722 at 796 MHz; files/texture-no-snap) and the post-fetch 16-bit
+  // rounding (6 vec4 ALU ops per texture fetch; files/texture-no-int-scale). Both change
+  // what a fetch returns, so text and UI edges can shift slightly. The hack-no-snap and
+  // hack-no-integer-scale files still turn them on as well.
+  if (FILE* file = fopen((capture_dir + "/texture-no-snap").c_str(), "r")) {
+    char word[16] = {};
+    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
+      setenv("DAO_HACK_NO_SNAP", "1", 0);
+      XELOGI("GPU: texel snapping off (files/texture-no-snap)");
+    }
+    fclose(file);
+  }
+  if (FILE* file = fopen((capture_dir + "/texture-no-int-scale").c_str(), "r")) {
+    char word[16] = {};
+    if (fscanf(file, "%15s", word) == 1 && strcmp(word, "on") == 0) {
+      setenv("DAO_HACK_NO_INTEGER_SCALE", "1", 0);
+      XELOGI("GPU: post-fetch 16-bit rounding off (files/texture-no-int-scale)");
+    }
+    fclose(file);
   }
   for (const char* hack : {"rt-readback", "no-sparse", "vk-validation", "resolve-readback",
                            "no-cull", "no-depth-test", "depth-always", "msaa-2x-as-4x",

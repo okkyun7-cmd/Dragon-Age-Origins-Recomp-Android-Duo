@@ -112,3 +112,8 @@ venv/
 *.7z
 *.dazip
 /Test Mods/
+
+# Local-only bundles: game code, a Turnip build and the Korean mod never go in the repo.
+bundled_gamecode/
+bundled_tu/
+korean_mod/
