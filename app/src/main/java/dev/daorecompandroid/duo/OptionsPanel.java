@@ -182,6 +182,7 @@ final class OptionsPanel {
     private final LinearLayout list;
     private final TextView title;
     private final TextView status;
+    private final TextView driverStatus;
     /** In the game: a tap closes the panel (the touch's B). */
     private final TextView resume;
     private final View launchRule;
@@ -282,10 +283,13 @@ final class OptionsPanel {
         title = text(22, GOLD);
         title.setText("옵션");
         title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         status = text(12, FAINT);
         status.setText("일시 정지됨");
+        status.setSingleLine(true);
         header.addView(status);
         // Touch (the owner, 2026-11-01): back to the game without a controller.
         resume = text(15, GOLD);
@@ -297,10 +301,15 @@ final class OptionsPanel {
         noFocus(resume);
         header.addView(resume);
         card.addView(header);
+        driverStatus = text(12, FAINT);
+        driverStatus.setSingleLine(true);
+        driverStatus.setEllipsize(TextUtils.TruncateAt.END);
+        driverStatus.setPadding(0, dp(2), 0, 0);
+        card.addView(driverStatus);
         // PLAN 10.21 (the owner, 2026-11-08): the tabs - a tap, or LB and RB.
         LinearLayout tabBar = new LinearLayout(context);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setPadding(0, dp(8), 0, 0);
+        tabBar.setPadding(0, dp(6), 0, 0);
         noFocus(tabBar);
         for (int t = 0; t < tabViews.length; t++) {
             TextView view = text(15, PARCHMENT);
@@ -1069,16 +1078,21 @@ final class OptionsPanel {
             values[i].setTextColor(aside ? GREY : GOLD);
         }
         resume.setVisibility(preLaunch ? View.GONE : View.VISIBLE);
+        boolean driverPending = VulkanDrivers.isPendingRestart(dir);
         if (preLaunch) {
-            String driverInfo = "드라이버: " + VulkanDrivers.loadedLabel(dir)
-                    + (VulkanDrivers.isPendingRestart(dir) ? " (변경 대기 — 앱 닫기 후 재실행)" : "");
-            status.setText(launch.status.isEmpty() ? driverInfo : launch.status + "  |  " + driverInfo);
+            status.setText(launch.status);
+            driverStatus.setText("드라이버: " + VulkanDrivers.loadedLabel(dir)
+                    + (driverPending ? "  →  " + VulkanDrivers.chosenLabel(dir) + " (앱 닫기 후 재실행)" : ""));
+            driverStatus.setTextColor(driverPending ? GREY : FAINT);
             hints.setText("LB/RB 탭 이동    ↑↓ 선택    ←→ 변경    " + confirmLabel
                     + " 확인    Start 실행"
                     + "\n터치: 항목을 탭해 선택한 뒤 값의 왼쪽/오른쪽을 탭하여 변경"
                     + "\n" + RESTART_NOTE);
         } else {
-            status.setText("일시 정지됨  |  드라이버: " + VulkanDrivers.loadedLabel(dir));
+            status.setText("일시 정지됨");
+            driverStatus.setText("드라이버: " + VulkanDrivers.loadedLabel(dir)
+                    + (driverPending ? "  →  " + VulkanDrivers.chosenLabel(dir) + " (재시작 후 적용)" : ""));
+            driverStatus.setTextColor(driverPending ? GREY : FAINT);
             hints.setText("LB/RB 탭 이동    ↑↓ 선택    ←→ 변경    " + confirmLabel
                     + " 변경    " + backLabel + " 닫기"
                     + "\n터치: 항목을 탭해 선택한 뒤 값의 왼쪽/오른쪽을 탭하여 변경"
