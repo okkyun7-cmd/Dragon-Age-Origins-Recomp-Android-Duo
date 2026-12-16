@@ -148,4 +148,4 @@ jobs:
         with:
           name: dao-recomp-duo-opt-apk
           path: ${{ runner.temp }}/dao-recomp-duo-opt.apk
-          retention-days: 14
+          retention-days: 3
