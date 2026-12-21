@@ -3299,10 +3299,14 @@ EDITS = [
     (VCP_C, "Duo opt: shadow-rate and shadow-small-cull draw filter",
      "  if (regs.Get<reg::RB_SURFACE_INFO>().surface_pitch == 0) {\n"
      "    // Doesn't actually draw. Matches the Direct3D 12 backend.\n"
+     "    // TODO(Triang3l): Do something so memexport still works in this case maybe?\n"
+     "    // Unlikely that zero would even really be legal though.\n"
      "    return true;\n"
      "  }\n",
      "  if (regs.Get<reg::RB_SURFACE_INFO>().surface_pitch == 0) {\n"
      "    // Doesn't actually draw. Matches the Direct3D 12 backend.\n"
+     "    // TODO(Triang3l): Do something so memexport still works in this case maybe?\n"
+     "    // Unlikely that zero would even really be legal though.\n"
      "    return true;\n"
      "  }\n"
      "  // Duo opt: Shadow map pass (EDRAM base 1024, pitch 800, depth-only / color_mask==0).\n"
