@@ -85,11 +85,13 @@ final class Options {
 
     static final Option[] ALL = {
         new Option("frame-rate", "프레임 레이트", "60", true,
-                new String[] {"30", "45", "60", "120"},
-                new String[] {"30 fps", "45 fps", "60 fps", "120 fps"},
+                new String[] {"20", "30", "40", "45", "60", "120"},
+                new String[] {"20 fps", "30 fps", "40 fps", "45 fps", "60 fps", "120 fps"},
                 new String[] {
+                    "외부 프레임 보간 앱(40fps)용 20fps 고정(120Hz 6주사 간격, 50ms). 무거운 구간에서 일정한 박자 유지.",
                     "게임 기본 30fps(60Hz VBlank 2회당 1프레임). 프레임 생성 시 게임 15fps + 생성 프레임.",
-                    "완료되는 즉시 표시하며 최대 45fps로 제한합니다. 프레임 생성 시 게임 22.5fps.",
+                    "120Hz 화면에서 정확히 3주사(25ms) 간격으로 최대 40fps 제한.",
+                    "완료되는 즉시 표시하며 최대 45fps로 제한합니다(120Hz에서는 2/3주사 혼합). 프레임 생성 시 게임 22.5fps.",
                     "GPU 성능에 맞춰 최대 60fps. 프레임 생성 시 게임 30fps + 생성 프레임으로 60fps 출력.",
                     "GPU 성능에 맞춰 최대 120fps. 프레임 생성 시 게임 60fps + 생성 프레임.",
                 }),

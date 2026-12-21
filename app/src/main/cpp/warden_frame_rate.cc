@@ -65,7 +65,10 @@ void PaceFrame() {
     t_next_frame = {};
     return;
   }
-  const auto period = std::chrono::nanoseconds(int64_t(1e9 / (rate * 1.005)));
+  // Duo opt: exact integer divisors of 120Hz (20fps = 50ms / 6 vsync, 40fps = 25ms / 3 vsync)
+  // use exact period without +0.5% drift so external frame interpolation stays locked to cadence.
+  const double paced_rate = (rate == 20.0 || rate == 40.0) ? rate : (rate * 1.005);
+  const auto period = std::chrono::nanoseconds(int64_t(1e9 / paced_rate));
   const auto now = Clock::now();
   if (t_next_frame == Clock::time_point{} || now - t_next_frame > period) {
     t_next_frame = now;
@@ -77,7 +80,8 @@ void PaceFrame() {
 }  // namespace
 
 void SetFrameRate(int frames_per_second) {
-  const int rate = frames_per_second == 30 || frames_per_second == 45 ||
+  const int rate = frames_per_second == 20 || frames_per_second == 30 ||
+                           frames_per_second == 40 || frames_per_second == 45 ||
                            frames_per_second == 120
                        ? frames_per_second
                        : 60;
