@@ -1605,3 +1605,55 @@ extern "C" void warden_gpu_packet_failed(bool primary, uint32_t buffer, uint32_t
   warden::gpu::LogPacketFailure(primary, buffer, buffer_dwords, read_index, write_index,
                                 position);
 }
+
+// Duo opt: Shadow map optimization switches (files/shadow-rate & files/shadow-small-cull).
+// Both default to OFF (rate=1, cull=0) and reload once per 30 swaps for instant live toggling.
+namespace {
+std::atomic<uint64_t> g_shadow_frame_count{0};
+std::atomic<uint32_t> g_shadow_rate{1};
+std::atomic<uint32_t> g_shadow_small_cull{0};
+
+void ReloadShadowOptions() {
+  const char* dir = std::getenv("WARDEN_FILES_DIR");
+  if (!dir || !*dir) return;
+  uint32_t rate = 1;
+  if (FILE* f = std::fopen((std::string(dir) + "/shadow-rate").c_str(), "r")) {
+    char w[16] = {};
+    if (std::fscanf(f, "%15s", w) == 1) {
+      if (std::strcmp(w, "2") == 0) rate = 2;
+      else if (std::strcmp(w, "3") == 0) rate = 3;
+    }
+    std::fclose(f);
+  }
+  uint32_t cull = 0;
+  if (FILE* f = std::fopen((std::string(dir) + "/shadow-small-cull").c_str(), "r")) {
+    char w[16] = {};
+    if (std::fscanf(f, "%15s", w) == 1) {
+      if (std::strcmp(w, "300") == 0) cull = 300;
+      else if (std::strcmp(w, "600") == 0) cull = 600;
+    }
+    std::fclose(f);
+  }
+  g_shadow_rate.store(rate, std::memory_order_relaxed);
+  g_shadow_small_cull.store(cull, std::memory_order_relaxed);
+}
+}  // namespace
+
+extern "C" void warden_shadow_on_swap() {
+  const uint64_t n = g_shadow_frame_count.fetch_add(1, std::memory_order_relaxed);
+  if ((n % 30) == 0) {
+    ReloadShadowOptions();
+  }
+}
+
+extern "C" uint64_t warden_shadow_frame_count() {
+  return g_shadow_frame_count.load(std::memory_order_relaxed);
+}
+
+extern "C" uint32_t warden_shadow_rate() {
+  return g_shadow_rate.load(std::memory_order_relaxed);
+}
+
+extern "C" uint32_t warden_shadow_small_cull() {
+  return g_shadow_small_cull.load(std::memory_order_relaxed);
+}

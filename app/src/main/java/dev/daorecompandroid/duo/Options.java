@@ -331,6 +331,22 @@ final class Options {
                     "완전히 덮어쓰는 렌더 타겟의 불필요한 EDRAM 전송을 생략합니다(약 +6% FPS).",
                     "전송 생략을 끕니다(화면 오류 비교 테스트용, 재시작 필요).",
                 }).inGroup("experimental"),
+        new Option("shadow-rate", "그림자 갱신 주기 (Duo)", "1", true,
+                new String[] {"1", "2", "3"},
+                new String[] {"매 프레임 (기본)", "2프레임마다 (1/2)", "3프레임마다 (1/3)"},
+                new String[] {
+                    "매 프레임 동적 그림자 맵을 갱신합니다(기본값).",
+                    "2프레임마다 그림자 맵을 갱신하고 직전 그림자를 재사용합니다(그림자 부하 -50%, 즉시 반영).",
+                    "3프레임마다 그림자 맵을 갱신하고 직전 그림자를 재사용합니다(그림자 부하 -67%, 즉시 반영).",
+                }).inGroup("experimental"),
+        new Option("shadow-small-cull", "그림자 소형 오브젝트 생략 (Duo)", "off", true,
+                new String[] {"off", "300", "600"},
+                new String[] {"끄기 (기본)", "보통 (<300)", "강함 (<600)"},
+                new String[] {
+                    "모든 그림자 오브젝트를 그대로 그립니다(기본값).",
+                    "그림자 패스에서 작은 잔디·소품(인덱스 <300)만 생략하고 캐릭터·건물 그림자는 유지합니다(즉시 반영).",
+                    "그림자 패스에서 소형 오브젝트(인덱스 <600)를 생략해 GPU 부담을 더 줄입니다(즉시 반영).",
+                }).inGroup("experimental"),
         new Option("glyphs", "버튼 아이콘 표시", "xbox", false,
                 new String[] {"xbox", "nintendo", "playstation"},
                 new String[] {"Xbox", "Nintendo", "PlayStation"},
@@ -559,6 +575,8 @@ final class Options {
             case "texture-no-snap":
             case "texture-no-int-scale":
             case "transfer-cutout":
+            case "shadow-rate":
+            case "shadow-small-cull":
                 return TAB_VISUAL;
             default:
                 return TAB_GAME;
