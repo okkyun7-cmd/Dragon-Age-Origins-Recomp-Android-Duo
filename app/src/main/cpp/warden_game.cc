@@ -190,11 +190,8 @@ WARDEN_OVERRIDE(tu6_sub_82348010) {
   const int32_t before = CurrentMode(base, ctx.r3.u32);
   const int n = g_mode_requests.fetch_add(1, std::memory_order_relaxed);
   if (n < 200) {
-    XELOGI("[{}] game: mode {} ({}) requested, current {} ({}){}", warden::CurrentGuestThreadName(),
-           mode, ModeName(mode), before, ModeName(before), n < 12 ? "; asked by:" : "");
-    if (n < 12) {
-      warden::LogGuestCallChainOnFault(base);
-    }
+    XELOGI("[{}] game: mode {} ({}) requested, current {} ({})", warden::CurrentGuestThreadName(),
+           mode, ModeName(mode), before, ModeName(before));
   }
   __imp__tu6_sub_82348010(ctx, base);
 }
@@ -1219,6 +1216,11 @@ void SetDynamicShadows(bool on) {
 void SetPostProcessing(bool on) {
   ReadEngineSwitches();
   g_effects_on.store(on);
+}
+
+bool PostProcessingEnabled() {
+  ReadEngineSwitches();
+  return g_effects_on.load(std::memory_order_relaxed);
 }
 }  // namespace warden
 

@@ -37,6 +37,7 @@ public final class DeckActivity extends Activity {
     private static final String TAG = "WardenDeck";
     private static final long PULL_MS = 250;
     private static final int FACE_POLL_EVERY = 8;
+    private static final long PERF_POLL_MS = 2000;
 
     private volatile DeckView deck;
     private volatile boolean forceUpdate = true;
@@ -45,6 +46,7 @@ public final class DeckActivity extends Activity {
     private String lastSnapshot;
     private boolean lastConnected;
     private boolean lastPerf;
+    private long lastPerfCheckMs;
     private boolean hasPushedOnce;
     private HandlerThread pullThread;
     private Handler pull;
@@ -102,9 +104,15 @@ public final class DeckActivity extends Activity {
                 }
             }
             final boolean connected = binder != null && snapshot != null;
-            // The "Performance tab/overlay" option, taken at once (the same files dir).
-            final boolean perf = "on".equals(
-                    Options.read(getFilesDir(), Options.byFile("perf")));
+            // The "Performance tab/overlay" option, cached for 2 s to avoid 4 Hz file I/O.
+            final long nowMs = android.os.SystemClock.uptimeMillis();
+            final boolean perf;
+            if (!hasPushedOnce || nowMs - lastPerfCheckMs >= PERF_POLL_MS) {
+                lastPerfCheckMs = nowMs;
+                perf = "on".equals(Options.read(getFilesDir(), Options.byFile("perf")));
+            } else {
+                perf = lastPerf;
+            }
             boolean changed = forceUpdate || !hasPushedOnce || needsFrames
                     || connected != lastConnected || perf != lastPerf
                     || (snapshot == null ? lastSnapshot != null : !snapshot.equals(lastSnapshot));

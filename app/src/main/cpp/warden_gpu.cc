@@ -512,7 +512,9 @@ void StatusLoop() {
     }
     // PLAN 10.2: the temperatures and the GPU's thermal cap, and the heat guard's step
     // when it is on (warden_thermal.cc).
-    line += "; " + warden::thermal::Tick();
+    if (const std::string therm = warden::thermal::Tick(); !therm.empty()) {
+      line += "; " + therm;
+    }
     const uint32_t writeback = g_writeback_physical.load();
     if (writeback && g_memory) {
       uint32_t value;

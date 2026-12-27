@@ -10,6 +10,7 @@ namespace warden {
 // next frame; switched back on, the engine's own option again.
 void SetDynamicShadows(bool on);
 void SetPostProcessing(bool on);
+bool PostProcessingEnabled();
 
 // warden_upscale.cc (PLAN 9.21): the game's corner vignette in play, drawn or skipped, from
 // the next frame.

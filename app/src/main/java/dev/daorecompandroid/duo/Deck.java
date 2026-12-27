@@ -41,6 +41,7 @@ final class Deck {
     private static final String TAG = "Warden";
     private static final long PULL_MS = 250;
     private static final int FACE_POLL_EVERY = 8;
+    private static final long PERF_POLL_MS = 2000;
 
     private Presentation presentation;
     private HandlerThread pullThread;
@@ -159,8 +160,10 @@ final class Deck {
             }
         }, "deck-art").start();
         pull.post(new Runnable() {
+            private String watchesSent = "";
             private String lastSnapshot;
             private boolean lastPerf;
+            private long lastPerfCheckMs;
             private boolean hasPushedOnce;
 
             @Override
@@ -176,13 +179,23 @@ final class Deck {
                 }
                 DeckView view = current[0];
                 if (view != null) {
-                    source.watch(view.watches());
+                    String w = view.watches();
+                    if (!w.equals(watchesSent)) {
+                        source.watch(w);
+                        watchesSent = w;
+                    }
                 }
                 final boolean needsFrames = view != null && view.needsFrames();
                 final String snapshot = source.snapshot();
                 final long[] frames = needsFrames ? source.frames() : null;
-                final boolean perf = "on".equals(
-                        Options.read(filesDir, Options.byFile("perf")));
+                final long nowMs = android.os.SystemClock.uptimeMillis();
+                final boolean perf;
+                if (!hasPushedOnce || nowMs - lastPerfCheckMs >= PERF_POLL_MS) {
+                    lastPerfCheckMs = nowMs;
+                    perf = "on".equals(Options.read(filesDir, Options.byFile("perf")));
+                } else {
+                    perf = lastPerf;
+                }
                 boolean changed = forceUpdate.getAndSet(false) || !hasPushedOnce || needsFrames
                         || perf != lastPerf
                         || (snapshot == null ? lastSnapshot != null : !snapshot.equals(lastSnapshot));

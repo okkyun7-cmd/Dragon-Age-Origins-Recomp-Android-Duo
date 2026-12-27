@@ -63,6 +63,7 @@
 #include "warden_deck.h"
 #include "warden_camera_fov.h"
 #include "warden_fsr3.h"
+#include "warden_options.h"
 #include "warden_frame_generation.h"
 #include "warden_hudless.h"
 #include "warden_gpu.h"
@@ -608,8 +609,8 @@ class WardenUpscaler::Impl {
   VkDescriptorSet AllocateSet(VkDescriptorSetLayout layout);
   void CopyFromRenderTarget(VulkanRenderTarget& source, VkImageView source_view, Image& dest,
                             VkPipeline pipeline, const CopyConstants& constants);
-  bool IsHudlessPass(const RegisterFile& regs, uint32_t color_mask,
-                     uint32_t pixel_shader_texture_mask) const;
+  bool IsHudlessPass(const RegisterFile& regs, reg::RB_DEPTHCONTROL depth_control,
+                     uint32_t color_mask, uint32_t pixel_shader_texture_mask) const;
   void KeepHudless();
   void CaptureHudless();
   bool EnsureContext(uint32_t render_width, uint32_t render_height, uint32_t display_width,
@@ -1479,7 +1480,7 @@ void WardenUpscaler::Impl::OnDraw(const RegisterFile& regs, draw_util::ViewportI
   // A full-screen pass reading the resolved scene: the last one before the swap is the
   // image without the UI. Its render target is kept after the draw (AfterDraw) and
   // copied before the next draw into a render target - the UI's, drawn over it.
-  if (IsHudlessPass(regs, color_mask, pixel_shader_texture_mask)) {
+  if (IsHudlessPass(regs, depth_control, color_mask, pixel_shader_texture_mask)) {
     const bool earlier_pass = last_pass_shader_ && pixel_shader_hash != last_pass_shader_ &&
                               !last_pass_seen_;
     if (!earlier_pass) {
@@ -1490,6 +1491,24 @@ void WardenUpscaler::Impl::OnDraw(const RegisterFile& regs, draw_util::ViewportI
       return;
     }
     // A pass before the chain's last: an ordinary draw.
+  }
+  // Post-processing off (kFrameBufferEffects = 0): no full-screen tonemapper pass runs after
+  // the 3D scene and depth-tested transparent fire/light particles. Capture the finished 3D
+  // scene once right before the first non-depth-tested UI draw onto the full-screen color RT.
+  if (!warden::PostProcessingEnabled() && scene_texture_ && depth_tiles_ > 0 &&
+      !hudless_captured_ && !hudless_target_ && !depth_control.z_enable && (color_mask & 0xF)) {
+    auto* target =
+        static_cast<VulkanRenderTarget*>(rtc_.last_update_accumulated_render_targets()[1]);
+    if (target) {
+      const RenderTargetCache::RenderTargetKey key = target->key();
+      const uint32_t scale_x = key.scale_native ? 1 : rtc_.draw_resolution_scale_x();
+      if (!key.is_depth && key.msaa_samples == xenos::MsaaSamples::k1X &&
+          key.GetWidth() * scale_x >= render_size_[0]) {
+        hudless_shader_ = 0;
+        KeepHudless();
+        CaptureHudless();
+      }
+    }
   }
   if (hudless_target_) {
     // Into the kept render target, or into another, which may take EDRAM the kept one
@@ -1733,9 +1752,12 @@ void WardenUpscaler::Impl::NoteDraw(uint32_t z_enable, uint32_t colour_writes, u
   }
 }
 
-bool WardenUpscaler::Impl::IsHudlessPass(const RegisterFile& regs, uint32_t color_mask,
+bool WardenUpscaler::Impl::IsHudlessPass(const RegisterFile& regs,
+                                         reg::RB_DEPTHCONTROL depth_control, uint32_t color_mask,
                                          uint32_t pixel_shader_texture_mask) const {
-  if (!scene_texture_ || !(color_mask & 0xF) ||
+  // Depth-tested draws (e.g. 3D heat-haze / fire-refraction particles reading scene_texture_)
+  // are scene geometry, never a full-screen post-processing pass.
+  if (depth_control.z_enable || !scene_texture_ || !(color_mask & 0xF) ||
       regs.Get<reg::RB_SURFACE_INFO>().msaa_samples != xenos::MsaaSamples::k1X) {
     return false;
   }
@@ -2336,6 +2358,12 @@ void WardenUpscaler::Impl::OnSwap(VkImageView& view, uint32_t& width, uint32_t& 
   draw_groups_.clear();
   // The last full-screen pass with nothing drawn over it since.
   CaptureHudless();
+  if (!warden::PostProcessingEnabled() && scene_texture_ && depth_tiles_ > 0 &&
+      !hudless_captured_) {
+    hudless_shader_ = 0;
+    KeepHudless();
+    CaptureHudless();
+  }
   // Alternating: the other precision's context from this frame (a stall, once a window).
   if (precision_change_) {
     precision_change_ = false;
@@ -3154,7 +3182,9 @@ void WardenUpscaler::Impl::EndFrame(bool upscaled, const char* reason) {
   // The chain's last pass, from this frame: the pass its image before the UI came from -
   // or none known, after a pass behind the known one or a 3D frame without that image.
   uint64_t last_pass = last_pass_shader_;
-  if (upscaled || (capture_only_ && scene_draws_ && hudless_captured_)) {
+  if (!warden::PostProcessingEnabled()) {
+    last_pass = 0;
+  } else if (upscaled || (capture_only_ && scene_draws_ && hudless_captured_)) {
     last_pass = relearn_ ? 0 : captured_shader_;
   } else if (scene_draws_ && !hudless_captured_) {
     last_pass = 0;

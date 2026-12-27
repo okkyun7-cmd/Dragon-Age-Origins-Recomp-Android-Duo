@@ -58,12 +58,14 @@ final class DeckView extends LinearLayout {
     static final int STAMINA = 0xFFB8912E;
     static final int STEEL = 0xFF4A4845;
 
-    /** A tab: its rail label, its view, and what it makes of each update. */
+    /** A tab: its id, its rail label, its view, and what it makes of each update. */
     private abstract static class Tab {
+        final String id;
         final String label;
         View view;
 
-        Tab(String label) {
+        Tab(String id, String label) {
+            this.id = id;
             this.label = label;
         }
 
@@ -262,13 +264,15 @@ final class DeckView extends LinearLayout {
         }
         hasUpdatedOnce = true;
         lastUpdateUptimeMs = android.os.SystemClock.uptimeMillis();
-        // Sorted once a pull: the tabs read ranges of keys from it.
-        values = new java.util.TreeMap<>(values);
+        // Sorted once a pull on the background thread (DeckSource.parse); copy only if unsorted.
+        if (!(values instanceof java.util.TreeMap)) {
+            values = new java.util.TreeMap<>(values);
+        }
         lastValues = values;
         lastFrames = frames;
         lastConnected = connected;
         tabs.get(current).update(values, frames);
-        watches = tabs.get(current).watching();
+        watches = buildWatches(tabs.get(current));
         setTextIfChanged(footerLeft, connected ? "" : "게임 연결 대기 중…");
         setTextIfChanged(footerRight, "");
         int footerShown = connected ? GONE : VISIBLE;
@@ -300,10 +304,16 @@ final class DeckView extends LinearLayout {
         refresh();
     }
 
+    private static String buildWatches(Tab tab) {
+        String header = "#tab:" + tab.id;
+        String extra = tab.watching();
+        return extra == null || extra.isEmpty() ? header : header + "\n" + extra;
+    }
+
     /** What a tap changed, shown now rather than at the next pull. */
     private void refresh() {
         tabs.get(current).update(lastValues, lastFrames);
-        watches = tabs.get(current).watching();
+        watches = buildWatches(tabs.get(current));
     }
 
     /** Where the Items tab's buttons go: the host sends it to the game, off the UI thread. */
@@ -365,7 +375,7 @@ final class DeckView extends LinearLayout {
                     : frame(STONE, BRASS_DIM));
         }
         tabs.get(index).update(lastValues, lastFrames);
-        watches = tabs.get(index).watching();
+        watches = buildWatches(tabs.get(index));
     }
 
     // ---- the tabs ----
@@ -388,7 +398,7 @@ final class DeckView extends LinearLayout {
         private final Map<String, String> names = new java.util.HashMap<>();
 
         PartyTab() {
-            super("파티");
+            super("party", "파티");
             LinearLayout column = new LinearLayout(context);
             column.setOrientation(VERTICAL);
             heading = text(13, FAINT);
@@ -512,7 +522,7 @@ final class DeckView extends LinearLayout {
         };
 
         QuickbarTab() {
-            super("퀵바");
+            super("quickbar", "퀵바");
             String glyphs = readWord(new java.io.File(context.getFilesDir(), "glyphs"));
             // Slots 0-2 are the left, top and right face buttons (X, Y, B on an Xbox pad).
             if ("nintendo".equals(glyphs)) {
@@ -1137,8 +1147,8 @@ final class DeckView extends LinearLayout {
         private String shownKey = "";
         private final List<String> watched = new ArrayList<>();
 
-        ListTab(String label) {
-            super(label);
+        ListTab(String id, String label) {
+            super(id, label);
             ScrollView scroll = new ScrollView(context);
             column = new LinearLayout(context);
             column.setOrientation(VERTICAL);
@@ -1323,7 +1333,7 @@ final class DeckView extends LinearLayout {
         private static final String COMPLETED_PAGE = "quests:completed-page";
 
         QuestsTab() {
-            super("퀘스트");
+            super("quests", "퀘스트");
         }
 
         @Override
@@ -1502,7 +1512,7 @@ final class DeckView extends LinearLayout {
         private final MapView map;
 
         MapTab() {
-            super("지도");
+            super("map", "지도");
             map = new MapView(context);
             view = map;
         }
@@ -2319,7 +2329,7 @@ final class DeckView extends LinearLayout {
     /** Tactics, read-only: each member's slots - condition, command and target by number. */
     private final class TacticsTab extends ListTab {
         TacticsTab() {
-            super("전술");
+            super("tactics", "전술");
         }
 
         @Override
@@ -2379,7 +2389,7 @@ final class DeckView extends LinearLayout {
      */
     private final class CodexTab extends ListTab {
         CodexTab() {
-            super("코덱스");
+            super("codex", "코덱스");
         }
 
         @Override
@@ -2480,7 +2490,7 @@ final class DeckView extends LinearLayout {
         private String lastAnswer = "";
 
         ItemsTab() {
-            super("아이템");
+            super("items", "아이템");
             itemsTab = this;
         }
 
@@ -2691,7 +2701,7 @@ final class DeckView extends LinearLayout {
 
     private final class PlaceholderTab extends Tab {
         PlaceholderTab(String label, String note) {
-            super(label);
+            super("all", label);
             TextView text = text(15, FAINT);
             text.setText(note);
             text.setGravity(Gravity.CENTER);
@@ -2708,7 +2718,7 @@ final class DeckView extends LinearLayout {
         private final TextView body;
 
         DataTab() {
-            super("Data");
+            super("all", "Data");
             ScrollView scroll = new ScrollView(context);
             body = text(11, TEXT);
             body.setTypeface(Typeface.MONOSPACE);
@@ -2753,7 +2763,7 @@ final class DeckView extends LinearLayout {
         private final FrameGraph graph;
 
         PerformanceTab() {
-            super("성능");
+            super("perf", "성능");
             LinearLayout column = new LinearLayout(context);
             column.setOrientation(VERTICAL);
             LinearLayout numbers = new LinearLayout(context);

@@ -1,7 +1,7 @@
 package dev.daorecompandroid.duo;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Where the deck's data comes from (PLAN 8.3): the state mirror's snapshot - the token
@@ -49,7 +49,7 @@ interface DeckSource {
 
     /** The snapshot's lines as a map. */
     static Map<String, String> parse(String snapshot) {
-        Map<String, String> values = new HashMap<>();
+        Map<String, String> values = new TreeMap<>();
         if (snapshot == null) {
             return values;
         }

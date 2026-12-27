@@ -242,7 +242,7 @@ void MaybePublish(Mirror& m) {
       const char* d = std::getenv("WARDEN_FILES_DIR");
       return d ? std::string(d) : std::string();
     }();
-    if (!dir.empty()) {
+    if (m.trace && !dir.empty()) {
       const std::string marker = dir + "/deck-dump";
       if (std::FILE* probe = std::fopen(marker.c_str(), "r")) {
         std::fclose(probe);
@@ -1391,9 +1391,32 @@ struct Segment {
   std::vector<std::string> names;  // a name, or "{a,b}"'s
 };
 
+constexpr uint32_t kTabParty    = 1u << 0;
+constexpr uint32_t kTabQuickbar = 1u << 1;
+constexpr uint32_t kTabQuests   = 1u << 2;
+constexpr uint32_t kTabMap      = 1u << 3;
+constexpr uint32_t kTabTactics  = 1u << 4;
+constexpr uint32_t kTabCodex    = 1u << 5;
+constexpr uint32_t kTabItems    = 1u << 6;
+constexpr uint32_t kTabPerf     = 1u << 7;
+constexpr uint32_t kTabAll      = 0xFFu;
+
+uint32_t TabMaskFromName(const std::string& name) {
+  if (name == "party") return kTabParty;
+  if (name == "quickbar") return kTabQuickbar;
+  if (name == "quests") return kTabQuests;
+  if (name == "map") return kTabMap;
+  if (name == "tactics") return kTabTactics;
+  if (name == "codex") return kTabCodex;
+  if (name == "items") return kTabItems;
+  if (name == "perf") return kTabPerf;
+  return kTabAll;
+}
+
 struct ReadJob {
   std::vector<Segment> segments;
   std::chrono::milliseconds period;
+  uint32_t tabs = kTabAll;
   Clock::time_point due;
   std::unordered_map<std::string, bool> owned;  // the keys its last pass wrote
 };
@@ -1435,6 +1458,7 @@ struct Reads {
   std::vector<ReadJob> jobs;
   // The jobs from here on are the deck's watches (SetWatches).
   size_t fixed_jobs = 0;
+  uint32_t active_tabs = kTabAll;
   // The pass under way: its job, the paths still to visit (with the segment next), what
   // it has read.
   size_t current = SIZE_MAX;
@@ -1450,46 +1474,51 @@ Reads& ReadState() {
     const struct {
       const char* pattern;
       int period_ms;
+      uint32_t tabs;
     } kPatterns[] = {
-        // Party: who, what they are, where.
-        // The positions are read on their own, ten times a second (ReadPositions).
-        {"Party.Members.*.{Name,Tag,IsDead,InCombat,CanLevelUp}", 1000},
-        {"Party.Members.*.Stats.{ClassName,RaceName}", 5000},
-        {"Party.{InCamp,BackpackSize,BackpackMaxSize,MaxMembers}", 5000},
-        // Who the Items tab's buttons act for.
-        {"GUI.SelectedChar.{ID,Name,CanChangeEquipment}", 1000},
+        // Party: who, what they are, where (positions read in ReadPositions only on Map tab).
+        {"Party.Members.*.{Name,Tag,IsDead,InCombat,CanLevelUp}", 1500,
+         kTabParty | kTabMap | kTabTactics | kTabItems},
+        {"Party.Members.*.Stats.{ClassName,RaceName}", 5000, kTabParty},
+        {"Party.{InCamp,BackpackSize,BackpackMaxSize,MaxMembers}", 5000,
+         kTabParty | kTabQuests | kTabItems},
+        // Who the Items / Quickbar tabs act for.
+        {"GUI.SelectedChar.{ID,Name,CanChangeEquipment}", 1000,
+         kTabParty | kTabQuickbar | kTabItems},
         // Items: what each wears and carries, and the purse.
-        {"Party.Members.*.Equipment.*.{Name,Icon,StackSize,Description}", 5000},
-        {"Party.Backpack.*.{Name,Icon,StackSize}", 5000},
-        {"Party.Money.*", 5000},
+        {"Party.Members.*.Equipment.*.{Name,Icon,StackSize,Description}", 5000, kTabItems},
+        {"Party.Backpack.*.{Name,Icon,StackSize}", 5000, kTabItems},
+        {"Party.Money.*", 5000, kTabItems},
         // Quests and the map: the journal's plots, the givers, the area's notes.
-        {"Journal.{ActivePlot,ChanterBoard}", 5000},
-        {"Journal.PlotGroups.*.{ResRef,Name,Priority}", 5000},
-        {"Journal.PlotList.*.*", 5000},
-        {"Journal.PlotList.*.*.*.*", 5000},
+        {"Journal.{ActivePlot,ChanterBoard}", 5000, kTabQuests},
+        {"Journal.PlotGroups.*.{ResRef,Name,Priority}", 5000, kTabQuests},
+        {"Journal.PlotList.*.*", 5000, kTabQuests},
+        {"Journal.PlotList.*.*.*.*", 5000, kTabQuests},
         // The completed quests' list, without their text: that is watched when opened.
-        {"Journal.CompletedPlots.*.{Name,ResRef,PlotGroup,ParentPlot,Completed,Updated}", 10000},
-        {"Journal.PlotGivers.*.{PlaceableName,WorldPositionX,WorldPositionY}", 5000},
-        {"MapNoteList.MapNotes.*.{MapNote,Name,WorldPositionX,WorldPositionY,Icon}", 5000},
-        // The area: its name, its minimap's texture and where its edges are in the world
-        // (the markers' coordinates), the share of the texture the map fills.
+        {"Journal.CompletedPlots.*.{Name,ResRef,PlotGroup,ParentPlot,Completed,Updated}", 10000,
+         kTabQuests},
+        {"Journal.PlotGivers.*.{PlaceableName,WorldPositionX,WorldPositionY}", 5000,
+         kTabMap | kTabQuests},
+        {"MapNoteList.MapNotes.*.{MapNote,Name,WorldPositionX,WorldPositionY,Icon}", 5000, kTabMap},
+        // The area: its name, its minimap's texture and where its edges are in the world.
         {"Area.{Name,ResRef,Minimap,MinimapLeft,MinimapRight,MinimapTop,MinimapBottom,"
          "MinimapWidth,MinimapHeight,North}",
-         5000},
+         5000, kTabMap},
         // The journal's conversations, the codex.
-        {"Journal.Conversations.*.ConversationLines.*.*", 5000},
-        {"Journal.CodexGroups.*.{Name,NumberUnlocked}", 20000},
-        {"Journal.CodexGroups.*.CodexList.*.{Name,Locked,Updated}", 20000},
+        {"Journal.Conversations.*.ConversationLines.*.*", 5000, kTabCodex},
+        {"Journal.CodexGroups.*.{Name,NumberUnlocked}", 20000, kTabCodex},
+        {"Journal.CodexGroups.*.CodexList.*.{Name,Locked,Updated}", 20000, kTabCodex},
         // Tactics: each member's slots.
-        {"Party.Members.*.Tactics.{Enabled,PresetType}", 10000},
+        {"Party.Members.*.Tactics.{Enabled,PresetType}", 10000, kTabTactics},
         {"Party.Members.*.Tactics.TacticsList.*.{Enabled,Condition,ConditionID,Command,"
          "CommandParam,Target,TargetID,ItemName}",
-         10000},
+         10000, kTabTactics},
     };
     for (const auto& p : kPatterns) {
       ReadJob job;
       job.segments = ParsePattern(p.pattern);
       job.period = std::chrono::milliseconds(p.period_ms);
+      job.tabs = p.tabs;
       r->jobs.push_back(std::move(job));
     }
     r->fixed_jobs = r->jobs.size();
@@ -1526,27 +1555,43 @@ void TakeWatches(Mirror& m, Reads& r) {
     }
   }
   r.jobs.resize(r.fixed_jobs);
+  uint32_t new_tabs = kTabAll;
+  bool saw_tab = false;
   size_t start = 0;
-  while (start < wanted.size() && r.jobs.size() - r.fixed_jobs < kWatchLimit) {
+  while (start < wanted.size()) {
     size_t end = wanted.find('\n', start);
     if (end == std::string::npos) {
       end = wanted.size();
     }
     if (end > start) {
-      ReadJob job;
-      job.segments = ParsePattern(wanted.substr(start, end - start));
-      job.period = kWatchPeriod;
-      r.jobs.push_back(std::move(job));
+      const std::string line = wanted.substr(start, end - start);
+      if (line.rfind("#tab:", 0) == 0) {
+        new_tabs = TabMaskFromName(line.substr(5));
+        saw_tab = true;
+      } else if (r.jobs.size() - r.fixed_jobs < kWatchLimit) {
+        ReadJob job;
+        job.segments = ParsePattern(line);
+        job.period = kWatchPeriod;
+        job.tabs = kTabAll;
+        r.jobs.push_back(std::move(job));
+      }
     }
     start = end + 1;
   }
+  const uint32_t effective_tabs = saw_tab ? new_tabs : kTabAll;
+  if (effective_tabs != r.active_tabs) {
+    r.active_tabs = effective_tabs;
+    if (r.current != SIZE_MAX && r.current < r.fixed_jobs &&
+        !(r.jobs[r.current].tabs & r.active_tabs)) {
+      r.current = SIZE_MAX;
+    }
+  }
 }
 
-// The owner (2026-11-03): the party moving smoothly on the Map tab. Their positions every
-// kPositionsEvery, ahead of the jobs - one in progress (the journal's long lists) held a
-// pattern of them back to 2.3 reads a second (run 686). The members are the ones the party
-// job found (their Name); a member gone loses its position too. A dozen short reads.
-constexpr auto kPositionsEvery = std::chrono::milliseconds(100);
+// The owner (2026-11-03): the party moving smoothly on the Map tab. Polled at 200 ms only
+// while the Map tab is active, probing Party.Members.0..3 directly (O(1) instead of
+// scanning all keys in m.values).
+constexpr auto kPositionsEvery = std::chrono::milliseconds(200);
 
 void ReadPositions(Mirror& m, TokenReader& reader) {
   static Clock::time_point due;
@@ -1556,30 +1601,18 @@ void ReadPositions(Mirror& m, TokenReader& reader) {
   }
   due = now + kPositionsEvery;
   static const char* const kFields[] = {"WorldPositionX", "WorldPositionY", "WorldOrientationY"};
-  static const std::string kPrefix = "Party.Members.";
-  // "Party.Members.N." for each member with a Name; the position keys already held.
-  std::vector<std::string> members;
-  std::vector<std::string> held_positions;
-  for (const auto& [key, value] : m.values) {
-    if (key.compare(0, kPrefix.size(), kPrefix) != 0) {
-      continue;
-    }
-    const size_t dot = key.find('.', kPrefix.size());
-    if (dot == std::string::npos) {
-      continue;
-    }
-    const char* field = key.c_str() + dot + 1;
-    if (std::strcmp(field, "Name") == 0) {
-      members.push_back(key.substr(0, dot + 1));
-    } else if (std::strcmp(field, "WorldPositionX") == 0 ||
-               std::strcmp(field, "WorldPositionY") == 0 ||
-               std::strcmp(field, "WorldOrientationY") == 0) {
-      held_positions.push_back(key);
-    }
-  }
   std::string text;
   bool moved = false;
-  for (const std::string& member : members) {
+  for (int idx = 0; idx < 4; ++idx) {
+    const std::string member = "Party.Members." + std::to_string(idx) + ".";
+    if (!m.values.count(member + "Name") && !m.values.count(member + "Portrait")) {
+      for (const char* field : kFields) {
+        if (m.values.erase(member + field)) {
+          m.dirty = true;
+        }
+      }
+      continue;
+    }
     for (const char* field : kFields) {
       if (!reader.Text(member + field, &text)) {
         continue;
@@ -1594,21 +1627,15 @@ void ReadPositions(Mirror& m, TokenReader& reader) {
   }
   ++g_cost.position_reads;
   g_cost.position_changes += moved ? 1 : 0;
-  // A member gone from the party (no Name any more) takes its position with it.
-  for (const std::string& key : held_positions) {
-    const size_t dot = key.find('.', kPrefix.size());
-    if (!m.values.count(key.substr(0, dot + 1) + "Name")) {
-      m.values.erase(key);
-      m.dirty = true;
-    }
-  }
 }
 
 // Under m.mutex, on the game's thread: some of the deck's reads, within the budget.
 void ReadSome(Mirror& m, TokenReader& reader) {
-  ReadPositions(m, reader);
   Reads& r = ReadState();
   TakeWatches(m, r);
+  if (r.active_tabs & kTabMap) {
+    ReadPositions(m, reader);
+  }
   const auto now = Clock::now();
   if (now - r.window_start > kReadWindow) {
     r.window_start = now;
@@ -1634,7 +1661,7 @@ void ReadSome(Mirror& m, TokenReader& reader) {
       }
       // Last first: what the deck has just opened goes before the rest.
       for (size_t i = switched_on; i-- > 0;) {
-        if (r.jobs[i].due <= now) {
+        if ((r.jobs[i].tabs & r.active_tabs) && r.jobs[i].due <= now) {
           r.current = i;
           r.pending.clear();
           r.pending.emplace_back(std::string(), 0);

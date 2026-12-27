@@ -151,13 +151,27 @@ Reading Read() {
     board_path.push_back(zones.board);
   }
   r.board = Hottest(board_path, r.board_error);
+  static bool clock_denied = false;
+  static bool level_denied = false;
   long hz;
-  if (ReadLong(std::string(kKgsl) + "gpuclk", hz, r.clock_error)) {
-    r.clock = hz / 1000000;
+  if (!clock_denied) {
+    if (ReadLong(std::string(kKgsl) + "gpuclk", hz, r.clock_error)) {
+      r.clock = hz / 1000000;
+    } else if (r.clock_error == EACCES || r.clock_error == EPERM) {
+      clock_denied = true;
+    }
+  } else {
+    r.clock_error = EACCES;
   }
   long level;
-  if (ReadLong(std::string(kKgsl) + "thermal_pwrlevel", level, r.level_error)) {
-    r.level = level;
+  if (!level_denied) {
+    if (ReadLong(std::string(kKgsl) + "thermal_pwrlevel", level, r.level_error)) {
+      r.level = level;
+    } else if (r.level_error == EACCES || r.level_error == EPERM) {
+      level_denied = true;
+    }
+  } else {
+    r.level_error = EACCES;
   }
   return r;
 }
@@ -329,6 +343,12 @@ void Guard(const Reading& r) {
 }  // namespace
 
 std::string Tick() {
+  {
+    std::lock_guard<std::mutex> lock(g_guard_mutex);
+    if (!GuardOn()) {
+      return std::string();
+    }
+  }
   const Reading reading = Read();
   Guard(reading);
   return Summary(reading);
