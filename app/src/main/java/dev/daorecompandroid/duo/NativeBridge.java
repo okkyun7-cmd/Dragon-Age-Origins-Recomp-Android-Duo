@@ -235,6 +235,12 @@ final class NativeBridge {
      */
     static native String deckRender();
 
+    /** Boosts native deck mirror publish/read cadence to Turbo for {@code durationMs}. */
+    static native void deckTouch(int durationMs);
+
+    /** Pins the calling deck-pull thread off the Prime core (cpu3-6 on RP Duo). */
+    static native void deckPinPullThread(String why);
+
     /** A party slot's face: 146x146 RGBA, premultiplied, or null. */
     static native byte[] deckPortrait(int slot);
 

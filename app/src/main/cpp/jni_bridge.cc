@@ -22,6 +22,7 @@
 
 #include "xenia/base/logging.h"
 
+#include "warden_affinity.h"
 #include "warden_audio.h"
 #include "warden_deck.h"
 #include "warden_boot.h"
@@ -307,6 +308,15 @@ jstring DeckRender(JNIEnv* env, jclass) {
   return env->NewStringUTF(warden::deck::RenderReport().c_str());
 }
 
+void DeckTouch(JNIEnv*, jclass, jint duration_ms) {
+  warden::deck::NoteTouch(int64_t(duration_ms));
+}
+
+void DeckPinPullThread(JNIEnv* env, jclass, jstring why) {
+  const std::string tag = why ? ToStdString(env, why) : "deck-pull";
+  warden::Affinity::Get().PinCurrentThreadToNonPrime(tag.c_str());
+}
+
 // The deck's faces: each party slot's face generation (0 none yet).
 jintArray DeckPortraitGenerations(JNIEnv* env, jclass) {
   const std::vector<uint32_t> generations = warden::deck::PortraitGenerations();
@@ -499,6 +509,8 @@ const JNINativeMethod kMethods[] = {
     {"deckWatch", "(Ljava/lang/String;)V", reinterpret_cast<void*>(DeckWatch)},
     {"deckItem", "(III)Ljava/lang/String;", reinterpret_cast<void*>(DeckItem)},
     {"deckRender", "()Ljava/lang/String;", reinterpret_cast<void*>(DeckRender)},
+    {"deckTouch", "(I)V", reinterpret_cast<void*>(DeckTouch)},
+    {"deckPinPullThread", "(Ljava/lang/String;)V", reinterpret_cast<void*>(DeckPinPullThread)},
     {"touchPad", "(ZIFFFFFF)V", reinterpret_cast<void*>(TouchPad)},
     {"photoToggle", "()V", reinterpret_cast<void*>(PhotoToggle)},
     {"convertMod",

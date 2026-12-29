@@ -39,8 +39,11 @@ import java.util.Map;
 final class Deck {
 
     private static final String TAG = "Warden";
-    private static final long PULL_MS = 250;
-    private static final int FACE_POLL_EVERY = 8;
+    private static final long PULL_IDLE_MS = 1000;
+    private static final long PULL_TURBO_MS = 200;
+    private static final long BOOT_TURBO_MS = 30000;
+    private static final long TOUCH_TURBO_MS = 1500;
+    private static final int FACE_POLL_EVERY = 4;
     private static final long PERF_POLL_MS = 2000;
 
     private Presentation presentation;
@@ -124,16 +127,46 @@ final class Deck {
         final DeckView[] current = new DeckView[1];
         final java.util.concurrent.atomic.AtomicBoolean forceUpdate =
                 new java.util.concurrent.atomic.AtomicBoolean(true);
+        final java.util.concurrent.atomic.AtomicLong turboUntilMs =
+                new java.util.concurrent.atomic.AtomicLong(
+                        android.os.SystemClock.uptimeMillis() + BOOT_TURBO_MS);
+        final Runnable[] pullTask = new Runnable[1];
+        final Runnable boostTurbo = () -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            long until = now + TOUCH_TURBO_MS;
+            long prev = turboUntilMs.get();
+            boolean shouldWake = prev < now + (TOUCH_TURBO_MS - 200L);
+            if (until > prev) {
+                turboUntilMs.set(until);
+            }
+            if (shouldWake) {
+                pull.post(() -> {
+                    NativeBridge.deckTouch((int) TOUCH_TURBO_MS);
+                    Runnable task = pullTask[0];
+                    if (task != null) {
+                        pull.removeCallbacks(task);
+                        pull.post(task);
+                    }
+                });
+            }
+        };
         java.util.function.Function<DeckView, DeckView> wire = view -> {
             // PLAN 8.8: a quickbar tap, off the UI thread; the answer back on it.
-            view.setQuickbar(slot -> pull.post(() -> {
-                String why = source.quickslot(slot);
-                ui.post(() -> view.quickslotAnswer(slot, why));
-            }));
-            view.setItems((action, item, ability) -> pull.post(() -> {
-                String why = source.item(action, item, ability);
-                ui.post(() -> view.itemAnswer(why));
-            }));
+            view.setQuickbar(slot -> {
+                boostTurbo.run();
+                pull.post(() -> {
+                    String why = source.quickslot(slot);
+                    ui.post(() -> view.quickslotAnswer(slot, why));
+                });
+            });
+            view.setItems((action, item, ability) -> {
+                boostTurbo.run();
+                pull.post(() -> {
+                    String why = source.item(action, item, ability);
+                    ui.post(() -> view.itemAnswer(why));
+                });
+            });
+            view.setOnTouch(boostTurbo);
             for (int slot = 0; slot < facesGiven.length; slot++) {
                 if (facesGiven[slot] != null) {
                     view.setFace(slot, facesGiven[slot]);
@@ -159,23 +192,36 @@ final class Deck {
                 });
             }
         }, "deck-art").start();
-        pull.post(new Runnable() {
+        pullTask[0] = new Runnable() {
             private String watchesSent = "";
             private String lastSnapshot;
             private boolean lastPerf;
             private long lastPerfCheckMs;
             private boolean hasPushedOnce;
+            private boolean pinnedOnce;
+            private boolean wasHidden;
 
             @Override
             public void run() {
                 if (presentation != shown) {
                     return;
                 }
+                if (!pinnedOnce) {
+                    pinnedOnce = true;
+                    android.os.Process.setThreadPriority(
+                            android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                    NativeBridge.deckPinPullThread("deck-pull-init");
+                }
                 if (hidden) {
+                    wasHidden = true;
                     // BUG-119: put away with the game (the lid, the lock, Home), nothing is
                     // pulled or drawn - only a look, twice a second, for its return.
                     pull.postDelayed(this, 500);
                     return;
+                }
+                if (wasHidden) {
+                    wasHidden = false;
+                    NativeBridge.deckPinPullThread("deck-pull-resume");
                 }
                 DeckView view = current[0];
                 if (view != null) {
@@ -235,12 +281,15 @@ final class Deck {
                         }
                     }));
                 }
-                pull.postDelayed(this, PULL_MS);
+                long delayMs = (needsFrames || nowMs < turboUntilMs.get())
+                        ? PULL_TURBO_MS : PULL_IDLE_MS;
+                pull.postDelayed(this, delayMs);
             }
 
             private final DeckFaces faces = new DeckFaces();
             private int pulls;
-        });
+        };
+        pull.post(pullTask[0]);
         Log.i(TAG, "deck: Presentation shown on display " + display.getDisplayId());
     }
 

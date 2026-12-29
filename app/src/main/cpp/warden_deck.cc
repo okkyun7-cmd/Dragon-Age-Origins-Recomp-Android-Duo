@@ -54,9 +54,36 @@ namespace warden::deck {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-constexpr auto kPublishEvery = std::chrono::milliseconds(250);
+constexpr auto kPublishIdleEvery = std::chrono::milliseconds(1000);
+constexpr auto kPublishTurboEvery = std::chrono::milliseconds(200);
+constexpr auto kPositionsIdleEvery = std::chrono::milliseconds(1000);
+constexpr auto kPositionsTurboEvery = std::chrono::milliseconds(200);
+constexpr auto kIdleReadEvery = std::chrono::milliseconds(1000);
 constexpr size_t kMaxPaths = 20000;
 constexpr int kTraceLines = 4000;
+
+int64_t SteadyNowNanos() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             Clock::now().time_since_epoch())
+      .count();
+}
+
+// Adaptive deck turbo deadline (ns on steady_clock): starts with 30 s boot turbo so the
+// lower screen populates immediately on load, then drops to 1 Hz Cruise when untouched.
+std::atomic<int64_t> g_deck_turbo_until_ns{0};
+
+void EnsureBootTurbo() {
+  int64_t expected = 0;
+  if (g_deck_turbo_until_ns.load(std::memory_order_relaxed) == 0) {
+    const int64_t until = SteadyNowNanos() + 30'000'000'000LL;
+    g_deck_turbo_until_ns.compare_exchange_strong(expected, until, std::memory_order_relaxed);
+  }
+}
+
+bool IsDeckTurbo() {
+  EnsureBootTurbo();
+  return SteadyNowNanos() < g_deck_turbo_until_ns.load(std::memory_order_relaxed);
+}
 
 void AppendUtf8(std::string& out, uint32_t c) {
   if (c < 0x80) {
@@ -224,7 +251,8 @@ void NoteCost() {
 void MaybePublish(Mirror& m) {
   const auto now = Clock::now();
   NoteCost();
-  if (!m.dirty || now - m.last_publish < kPublishEvery) {
+  const auto publish_every = IsDeckTurbo() ? kPublishTurboEvery : kPublishIdleEvery;
+  if (!m.dirty || now - m.last_publish < publish_every) {
     return;
   }
   auto text = std::make_shared<std::string>();
@@ -300,9 +328,21 @@ std::string QueueQuickslot(int slot) {
   }
   g_quick_at.store(now, std::memory_order_relaxed);
   g_quick_slot.store(slot, std::memory_order_release);
+  NoteTouch(1500);
   XELOGI("deck: quick slot {} pressed from the deck ({}{:04X})", slot, slot >= 3 ? "RT + " : "",
          kQuickslotButtons[slot % 3]);
   return "";
+}
+
+void NoteTouch(int64_t duration_ms) {
+  if (duration_ms < 0) {
+    duration_ms = 0;
+  }
+  const int64_t until = SteadyNowNanos() + duration_ms * 1'000'000LL;
+  int64_t prev = g_deck_turbo_until_ns.load(std::memory_order_relaxed);
+  while (until > prev &&
+         !g_deck_turbo_until_ns.compare_exchange_weak(prev, until, std::memory_order_relaxed)) {
+  }
 }
 
 bool ApplyQuickslot(uint16_t& buttons, uint8_t& right_trigger) {
@@ -1581,6 +1621,7 @@ void TakeWatches(Mirror& m, Reads& r) {
   const uint32_t effective_tabs = saw_tab ? new_tabs : kTabAll;
   if (effective_tabs != r.active_tabs) {
     r.active_tabs = effective_tabs;
+    NoteTouch(2000);
     if (r.current != SIZE_MAX && r.current < r.fixed_jobs &&
         !(r.jobs[r.current].tabs & r.active_tabs)) {
       r.current = SIZE_MAX;
@@ -1588,18 +1629,15 @@ void TakeWatches(Mirror& m, Reads& r) {
   }
 }
 
-// The owner (2026-11-03): the party moving smoothly on the Map tab. Polled at 200 ms only
-// while the Map tab is active, probing Party.Members.0..3 directly (O(1) instead of
-// scanning all keys in m.values).
-constexpr auto kPositionsEvery = std::chrono::milliseconds(200);
-
+// Party positions on the Map tab: 5 Hz (200 ms) during Turbo/touch, 1 Hz (1000 ms) when idle.
 void ReadPositions(Mirror& m, TokenReader& reader) {
   static Clock::time_point due;
   const auto now = Clock::now();
-  if (now < due) {
+  const auto interval = IsDeckTurbo() ? kPositionsTurboEvery : kPositionsIdleEvery;
+  if (now < due && (due - now) <= interval) {
     return;
   }
-  due = now + kPositionsEvery;
+  due = now + interval;
   static const char* const kFields[] = {"WorldPositionX", "WorldPositionY", "WorldOrientationY"};
   std::string text;
   bool moved = false;
@@ -1633,11 +1671,13 @@ void ReadPositions(Mirror& m, TokenReader& reader) {
 void ReadSome(Mirror& m, TokenReader& reader) {
   Reads& r = ReadState();
   TakeWatches(m, r);
+  const bool turbo = IsDeckTurbo();
   if (r.active_tabs & kTabMap) {
     ReadPositions(m, reader);
   }
   const auto now = Clock::now();
-  if (now - r.window_start > kReadWindow) {
+  const auto read_window = turbo ? kReadWindow : kIdleReadEvery;
+  if (now - r.window_start > read_window) {
     r.window_start = now;
     r.window_used = {};
   }

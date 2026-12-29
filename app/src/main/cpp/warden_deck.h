@@ -58,6 +58,11 @@ std::string QueueItemAction(int action, int32_t item, int32_t ability);
 // that a late game's texts stay under Binder's limit. Replaces the last list.
 void SetWatches(const std::string& patterns);
 
+// Event-driven adaptive companion throttle: boosts deck publish/read cadence to Turbo
+// (200 ms) for `duration_ms` when the user touches the lower screen or switches tabs,
+// returning to 1 Hz (1000 ms) Cruise when idle.
+void NoteTouch(int64_t duration_ms = 1500);
+
 // Called from XamInputGetState for the first pad: ORs in the queued press while it lasts.
 // Returns true while a quick-slot press is being held (the pad then counts as connected).
 bool ApplyQuickslot(uint16_t& buttons, uint8_t& right_trigger);

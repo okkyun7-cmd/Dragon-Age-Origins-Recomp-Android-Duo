@@ -35,9 +35,15 @@ import java.util.Map;
 public final class DeckActivity extends Activity {
 
     private static final String TAG = "WardenDeck";
-    private static final long PULL_MS = 250;
-    private static final int FACE_POLL_EVERY = 8;
+    private static final long PULL_IDLE_MS = 1000;
+    private static final long PULL_TURBO_MS = 200;
+    private static final long BOOT_TURBO_MS = 30000;
+    private static final long TOUCH_TURBO_MS = 1500;
+    private static final int FACE_POLL_EVERY = 4;
     private static final long PERF_POLL_MS = 2000;
+    private final java.util.concurrent.atomic.AtomicLong turboUntilMs =
+            new java.util.concurrent.atomic.AtomicLong(
+                    android.os.SystemClock.uptimeMillis() + BOOT_TURBO_MS);
 
     private volatile DeckView deck;
     private volatile boolean forceUpdate = true;
@@ -155,7 +161,9 @@ public final class DeckActivity extends Activity {
                     }
                 }));
             }
-            pull.postDelayed(this, PULL_MS);
+            long delayMs = (needsFrames || nowMs < turboUntilMs.get())
+                    ? PULL_TURBO_MS : PULL_IDLE_MS;
+            pull.postDelayed(this, delayMs);
         }
     };
 
@@ -215,6 +223,21 @@ public final class DeckActivity extends Activity {
      * PLAN 8.8: a quickbar tap sent to the game on the pull thread - the deck's one write
      * call - and the answer shown on the deck ("" pressed, else why not, null unreachable).
      */
+    private void boostTurbo() {
+        long now = android.os.SystemClock.uptimeMillis();
+        long until = now + TOUCH_TURBO_MS;
+        long prev = turboUntilMs.get();
+        boolean shouldWake = prev < now + (TOUCH_TURBO_MS - 200L);
+        if (until > prev) {
+            turboUntilMs.set(until);
+        }
+        Handler handler = pull;
+        if (shouldWake && handler != null) {
+            handler.removeCallbacks(pullOnce);
+            handler.post(pullOnce);
+        }
+    }
+
     private void sendQuickslot(int slot) {
         Handler handler = pull;
         if (handler == null) {
@@ -314,6 +337,7 @@ public final class DeckActivity extends Activity {
         deck = new DeckView(this, showData);
         deck.setQuickbar(this::sendQuickslot);
         deck.setItems(this::sendItem);
+        deck.setOnTouch(this::boostTurbo);
         setContentView(deck);
         DeckView.applyFrameRateHint(getWindow(), deck);
         forceUpdate = true;
@@ -329,6 +353,7 @@ public final class DeckActivity extends Activity {
                         deck = new DeckView(this, showData, fonts, art);
                         deck.setQuickbar(this::sendQuickslot);
                         deck.setItems(this::sendItem);
+                        deck.setOnTouch(this::boostTurbo);
                         for (int slot = 0; slot < facesGiven.length; slot++) {
                             if (facesGiven[slot] != null) {
                                 deck.setFace(slot, facesGiven[slot]);

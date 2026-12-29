@@ -175,20 +175,79 @@ bool Affinity::PinCurrentThreadToPerformanceOnly() {
 
 bool Affinity::PinCurrentThreadToEfficiency() {
   Detect();
-  if (efficiency_.empty()) {
-    return false;
-  }
-  cpu_set_t set;
-  CPU_ZERO(&set);
-  for (int core : efficiency_) {
-    CPU_SET(core, &set);
-  }
-  if (sched_setaffinity(0, sizeof(set), &set) != 0) {
+  if (!efficiency_.empty()) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int core : efficiency_) {
+      CPU_SET(core, &set);
+    }
+    if (sched_setaffinity(0, sizeof(set), &set) == 0) {
+      return true;
+    }
     last_error_ = std::string("sched_setaffinity: ") + std::strerror(errno);
-    XELOGW("could not pin thread to efficiency: {}", last_error_);
+    XELOGW("could not pin thread to efficiency ({}); falling back to non-prime", last_error_);
+  }
+  return PinCurrentThreadToNonPrime("efficiency-fallback");
+}
+
+bool Affinity::PinCurrentThreadToNonPrime(const char* why) {
+  auto to_mask = [](const cpu_set_t& s) -> unsigned {
+    unsigned m = 0;
+    for (int c = 0; c < 32; ++c) {
+      if (CPU_ISSET(c, &s)) m |= (1u << c);
+    }
+    return m;
+  };
+  cpu_set_t allowed;
+  CPU_ZERO(&allowed);
+  if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) {
+    last_error_ = std::string("sched_getaffinity: ") + std::strerror(errno);
+    XELOGW("non-prime affinity ({}): {}", why ? why : "?", last_error_);
     return false;
   }
-  return true;
+  const unsigned allow_mask = to_mask(allowed);
+  int cnt = 0;
+  for (int c = 0; c < 32; ++c) {
+    if (CPU_ISSET(c, &allowed)) ++cnt;
+  }
+  if (cnt <= 1) {
+    return true;
+  }
+  const long nprocs = sysconf(_SC_NPROCESSORS_CONF);
+  const int prime_cpu = (nprocs >= 4 && nprocs <= 32) ? static_cast<int>(nprocs - 1) : -1;
+  const unsigned non_prime_mask = (prime_cpu >= 0 && (allow_mask & (1u << prime_cpu)))
+                                      ? (allow_mask & ~(1u << prime_cpu))
+                                      : allow_mask;
+  const unsigned little_in_allowed = allow_mask & 0x7u;
+  unsigned target_mask = (little_in_allowed != 0 && (allow_mask & ~0x7u) != 0)
+                             ? little_in_allowed
+                             : non_prime_mask;
+  int rc = 0, err = 0;
+  if (target_mask != allow_mask && target_mask != 0) {
+    cpu_set_t target;
+    CPU_ZERO(&target);
+    for (int c = 0; c < 32; ++c) {
+      if (target_mask & (1u << c)) CPU_SET(c, &target);
+    }
+    rc = sched_setaffinity(0, sizeof(target), &target);
+    err = (rc == 0) ? 0 : errno;
+    if (rc != 0 && target_mask != non_prime_mask && non_prime_mask != 0) {
+      target_mask = non_prime_mask;
+      CPU_ZERO(&target);
+      for (int c = 0; c < 32; ++c) {
+        if (target_mask & (1u << c)) CPU_SET(c, &target);
+      }
+      rc = sched_setaffinity(0, sizeof(target), &target);
+      err = (rc == 0) ? 0 : errno;
+    }
+  }
+  cpu_set_t actual;
+  CPU_ZERO(&actual);
+  const unsigned actual_mask =
+      (sched_getaffinity(0, sizeof(actual), &actual) == 0) ? to_mask(actual) : 0u;
+  XELOGI("non-prime affinity ({}): allowed=0x{:x} target=0x{:x} rc={} actual=0x{:x} errno={}",
+         why ? why : "?", allow_mask, target_mask, rc, actual_mask, err);
+  return rc == 0;
 }
 
 std::string Affinity::DescribeCurrentThread() const {

@@ -323,9 +323,23 @@ final class DeckView extends LinearLayout {
 
     private Items items;
     private ItemsTab itemsTab;
+    private Runnable onTouch;
 
     void setItems(Items sink) {
         items = sink;
+    }
+
+    void setOnTouch(Runnable sink) {
+        onTouch = sink;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        Runnable sink = onTouch;
+        if (sink != null) {
+            sink.run();
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     /** The game's answer: "" it will do it, else why not; null it could not be reached. */
@@ -376,6 +390,10 @@ final class DeckView extends LinearLayout {
         }
         tabs.get(index).update(lastValues, lastFrames);
         watches = buildWatches(tabs.get(index));
+        Runnable sink = onTouch;
+        if (sink != null) {
+            sink.run();
+        }
     }
 
     // ---- the tabs ----

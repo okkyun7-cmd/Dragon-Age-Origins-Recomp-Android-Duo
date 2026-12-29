@@ -48,7 +48,13 @@ class Affinity {
   bool PinCurrentThreadToPerformanceOnly();
   // Efficiency cluster only: keeps background workers (audio, logging) off the big/prime
   // cores so Eclipse::Update and DragonAge::Render suffer less cache/scheduler contention.
+  // Falls back to PinCurrentThreadToNonPrime() when Android cpuset (e.g. top-app 3-7)
+  // forbids efficiency cores.
   bool PinCurrentThreadToEfficiency();
+  // Cpuset-aware non-prime pin: prefers efficiency cores (0-2) if allowed by the app cpuset,
+  // otherwise clears only the highest configured CPU (Prime core, e.g. cpu7 on Duo) -> cpu3-6.
+  // Idempotent across repeated calls (resume / unhide).
+  bool PinCurrentThreadToNonPrime(const char* why = "init");
 
   // What the calling thread is allowed to run on, as reported back by the kernel
   // rather than as requested. Some vendors silently refuse sched_setaffinity.
