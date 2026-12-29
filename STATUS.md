@@ -1,14 +1,15 @@
 # STATUS
 
-> **Duo-Opt Fork Status (`okkyun7-cmd/Dragon-Age-Origins-Recomp-Android-Duo`, branch `duo-opt`, updated 2026-12-27 11:28)**
+> **Duo-Opt Fork Status (`okkyun7-cmd/Dragon-Age-Origins-Recomp-Android-Duo`, branch `duo-opt`, updated 2026-12-29 16:03)**
 > - **Active Branches**: `main` (upstream mirror) + `duo-opt` ONLY (deleted obsolete `duo-opt-fixes`, `test/dao-20fps`, `test/dao-rollback-2010`, `test/dao-shadow-opts`, `test/duo-native-baseline`).
-> - **Verified HEAD (`c63b783`, `0.2.12-duo`, CI `#52041724689`, ABI `74aa2ee2adfcb1e2`, signed `CN=Recomp Korean Duo`)**:
->   - **Lower-Screen Deck & Runtime Overhead Reduction**: Tab-scoped `warden_deck.cc` polling (`#tab:<id>` from `DeckView.java`), `ReadPositions()` gated to `Map` tab only (`200 ms`, O(1) `Party.Members.0..3`), `TreeMap` sorting moved off UI thread into `DeckSource.parse()`, `Deck.java` deduplicates `source.watch()` and caches `files/perf` for `2000 ms` (`DeckActivity.java` too), `fopen("deck-dump")` gated behind `m.trace`. Live RP Duo (`eaaf5d76`) verification: main UI thread **`10.7% → 3.5%`**, `RenderThread` **`7.1% → 3.5%`** (**total Deck/UI `17.8% → 7.0%`**).
->   - **Logcat / SELinux Audit Cleanup**: `warden_thermal.cc` caches `EACCES`/`EPERM` on `gpuclk`/`thermal_pwrlevel` and skips `Read()` when heat guard is OFF (`warden_gpu.cc` omits empty suffix); `warden_game.cc` removed `LogGuestCallChainOnFault` stack dumps in `tu6_sub_82348010` (override symbol intact → 0 ABI change). Verified `0` `gpuclk` `avc: denied` and `0` `F Warden` boot spam.
->   - **`Post-processing = OFF` (`kFrameBufferEffects = 0`) Flicker Root Cause Proven**: Captured 4-frame Ostagar strips under FSR 3.1 OFF, FSR 1 OFF, and `debug.mesa.tu.debug=sysmem` (100% sysmem, property reset afterward) — archway fog/light shafts and campfire smoke still flickered identically, proving it is an Xbox 360 engine artifact of forcing the PC-leftover `kFrameBufferEffects = 0` flag (not Turnip GMEM and not FSR 1/3.1). Keep **Post-processing ON** (~2.2 ms cost only). *(Optional cleanup on next build: revert the unused `!PostProcessingEnabled()` capture fallback in `warden_upscale.cc` if not needed.)*
+> - **Verified HEAD (`5f9bda9`, `0.2.13-duo`, local Gradle-free build on `Caau`, ABI `74aa2ee2adfcb1e2`, signed `CN=Recomp Korean Duo`)**:
+>   - **Adaptive 1 Hz Idle / 5 Hz Touch Deck + Non-Prime Affinity (`5f9bda9`, `0.2.13-duo`)**:
+>     - `warden_deck.cc`, `Deck.java`, `DeckActivity.java`, `DeckView.java`: drops idle `MaybePublish`, `ReadPositions`, `ReadSome`, and `deck-pull` cadence to **1 Hz (1000 ms)** when untouched; wakes immediately (`0 ms`) to **5 Hz (200 ms)** Turbo for `1.5 s` on touch/tab switch/quickslot/item input (30 s boot turbo on startup).
+>     - `warden_affinity.cc`: added cpuset-aware idempotent `PinCurrentThreadToNonPrime()` (`cpu3-6`, `0x78` on RP Duo `top-app` `3-7`, excluding Prime `cpu7`) and made `PinCurrentThreadToEfficiency()` fall back to it on `EINVAL`; `deck-pull` pins at init/resume via `NativeBridge.deckPinPullThread()` with `THREAD_PRIORITY_BACKGROUND`.
+>     - Verified live on RP Duo (`/proc/31339/task/*/status`): `Eclipse::Update` `0x80` (`7`), `DragonAge::Rend` / `GPU Commands` / `deck-pull` `0x78` (`3-6`).
+>   - **Previous `0.2.12-duo` (`c63b783`)**: Tab-scoped `warden_deck.cc` polling (`#tab:<id>`), `ReadPositions()` Map-tab only, `TreeMap` sorting off UI thread, `warden_thermal.cc` `EACCES` caching, `warden_game.cc` fault log cleanup; `Post-processing = OFF` flicker proven Xbox 360 engine artifact (keep Post-processing ON).
 > - **Device & All-in-One APK State**:
->   - Installed in-place on RP Duo (`eaaf5d76`) via CI-signed `0.2.12-duo` base APK (preserves existing device `libdaogame.so`, TU7, `Korean_Patch`, saves).
->   - **Pending on PC with `recomp-release.p12`** (`Caau` PC or keystore copy): Repack Korean all-in-one APK for `0.2.12-duo` (`bundle_dao_apk.py` with `dao-recomp-duo-opt.apk` + `0.2.11-duo` donor) and update `<USB>\DAO\dao-recomp-duo-opt-kor-perf.apk` & `/storage/348D-C4D3/APKs/dao-recomp-duo-opt-kor-perf.apk` (currently holds verified `0.2.11-duo` all-in-one).
+>   - Installed in-place on RP Duo (`eaaf5d76`) and archived as Korean all-in-one APK (`103,470,480 B`, SHA-256 `134b9323beb74ccaf4186448903578c0f4d9320e025d2ebacf014acfba19ea02`, bundled `libdaogame.so` ABI `74aa2ee2adfcb1e2` + TU7 + `Korean_Patch`) at `E:\DAO\dao-recomp-duo-opt-kor-perf.apk` & `/storage/348D-C4D3/APKs/dao-recomp-duo-opt-kor-perf.apk`.
 
 ---
 
